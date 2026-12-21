@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import com.tazztone.losslesscut.domain.di.IoDispatcher
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.sync.Mutex
@@ -193,7 +194,17 @@ class VideoEditingRepositoryImpl @Inject constructor(
             if (!sessionFile.exists()) return@withContext null
             
             val jsonText = sessionFile.readText()
-            val restoredClips: List<MediaClip> = json.decodeFromString(jsonText)
+            val restoredClips: List<MediaClip> = try {
+                json.decodeFromString(jsonText)
+            } catch (e: SerializationException) {
+                Log.e("VideoEditingRepositoryImpl", "Corrupt session payload, pruning entry", e)
+                deleteSession(sessionId)
+                return@withContext null
+            } catch (e: IllegalArgumentException) {
+                Log.e("VideoEditingRepositoryImpl", "Invalid session payload, pruning entry", e)
+                deleteSession(sessionId)
+                return@withContext null
+            }
             
             kotlinx.coroutines.coroutineScope {
                 val restored = restoredClips.map { clip ->
@@ -221,8 +232,7 @@ class VideoEditingRepositoryImpl @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("VideoEditingRepositoryImpl", "Failed to restore session, pruning corrupt entry", e)
-            deleteSession(sessionId)
+            Log.e("VideoEditingRepositoryImpl", "Failed to restore session", e)
             null
         }
     }

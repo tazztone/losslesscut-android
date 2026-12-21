@@ -29,6 +29,10 @@ public class ExportUseCase @Inject constructor(
         public data class SegmentFailed(val index: Int, val reason: String) : ExportMessage
         public data class MergeFailed(val reason: String) : ExportMessage
         public data class UnknownError(val reason: String) : ExportMessage
+        public data class FailureWithCleanup(
+            val base: ExportMessage,
+            val cleanupDetails: String
+        ) : ExportMessage
     }
 
     public sealed class Result {
@@ -247,7 +251,11 @@ public class ExportUseCase @Inject constructor(
         return if (cleanupFailures.isEmpty()) {
             Result.Failure(message, messageKey)
         } else {
-            Result.Failure("$message\nFailed to clean up output: ${cleanupFailures.joinToString()}")
+            val details = cleanupFailures.joinToString()
+            Result.Failure(
+                error = "$message\nFailed to clean up output: $details",
+                messageKey = messageKey?.let { ExportMessage.FailureWithCleanup(it, details) }
+            )
         }
     }
 

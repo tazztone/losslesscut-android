@@ -232,4 +232,47 @@ class VideoEditingRepositoryTest {
         assertNull(result)
         assertFalse("Corrupt session file should be deleted", sessionFile.exists())
     }
+
+    @Test
+    fun invalidUuidSessionFile_isDeletedOnRestore() = runTest {
+        val sessionId = "invalid-uuid-session"
+        val sessionsDir = File(context.noBackupFilesDir, "editing_sessions")
+        sessionsDir.mkdirs()
+        val sessionFile = File(sessionsDir, "session_$sessionId.json")
+        sessionFile.writeText(
+            """[{"id":"not-a-uuid","uri":"content://mock/1.mp4","fileName":"1.mp4",""" +
+                """"durationMs":1000,"width":1920,"height":1080,"videoMime":"video/mp4",""" +
+                """"audioMime":"audio/aac","sampleRate":44100,"channelCount":2,""" +
+                """"fps":30.0,"rotation":0,"isAudioOnly":false}]"""
+        )
+
+        val result = repository.restoreSession(sessionId)
+
+        assertNull(result)
+        assertFalse("Session file with invalid UUID should be deleted", sessionFile.exists())
+    }
+
+    @Test
+    fun ioErrorOnRestore_returnsNullAndPreservesSession() = runTest {
+        val sessionId = "io-error-session"
+        val sessionsDir = File(context.noBackupFilesDir, "editing_sessions")
+        sessionsDir.mkdirs()
+        // Directory at session file path makes readText() throw IOException while exists() is true.
+        val sessionFile = File(sessionsDir, "session_$sessionId.json")
+        sessionFile.mkdirs()
+        val indexFile = File(sessionsDir, "sessions_index.json")
+        indexFile.writeText(
+            """[{"uri":"content://mock/io.mp4","fileName":"io.mp4","clipCount":1,""" +
+                """"updatedAtEpochMs":1000,"sessionId":"$sessionId"}]"""
+        )
+
+        val result = repository.restoreSession(sessionId)
+
+        assertNull(result)
+        assertTrue("Session entry should not be deleted on IO error", sessionFile.exists())
+        assertTrue(
+            "Session index entry should remain intact on IO error",
+            repository.listSavedSessions().any { it.sessionId == sessionId }
+        )
+    }
 }

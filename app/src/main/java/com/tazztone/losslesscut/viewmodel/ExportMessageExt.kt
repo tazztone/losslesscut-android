@@ -20,5 +20,7 @@ internal fun ExportMessage?.toUiText(fallback: String): UiText = when (this) {
         UiText.StringResource(R.string.export_error_merge_failed, reason)
     is ExportMessage.UnknownError ->
         UiText.StringResource(R.string.export_error_unknown, reason)
+    is ExportMessage.FailureWithCleanup ->
+        UiText.StringResource(R.string.export_error_with_cleanup, base.toUiText(""), cleanupDetails)
     null -> UiText.DynamicString(fallback)
 }

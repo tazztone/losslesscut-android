@@ -305,4 +305,60 @@ internal class ExportUseCaseTest {
         val progress = results.filterIsInstance<ExportUseCase.Result.Progress>().first()
         assertEquals(ExportUseCase.ExportMessage.MergingSegments, progress.messageKey)
     }
+
+    @Test
+    internal fun `execute mergeSegments preserves messageKey when cleanup fails`() = runTest {
+        val clip = createDummyClip(segments = listOf(TrimSegment(startMs = 0, endMs = 500)))
+        val params = ExportUseCase.Params(
+            clips = listOf(clip),
+            selectedClipIndex = 0,
+            keepAudio = true,
+            keepVideo = true,
+            rotationOverride = null,
+            mergeSegments = true
+        )
+
+        coEvery { repository.createMediaOutputUri(any(), any()) } returns "merge_output_uri"
+        coEvery { repository.executeLosslessMerge(any(), any(), any(), any(), any(), any()) } returns
+            Result.failure(Exception("Merge boom"))
+        coEvery { repository.deleteOutput("merge_output_uri") } returns false
+
+        val failure = useCase.execute(params).toList().last() as ExportUseCase.Result.Failure
+        assertEquals(
+            ExportUseCase.ExportMessage.FailureWithCleanup(
+                base = ExportUseCase.ExportMessage.MergeFailed("Merge boom"),
+                cleanupDetails = "merge_output_uri"
+            ),
+            failure.messageKey
+        )
+        assertTrue(failure.error.contains("Failed to clean up output: merge_output_uri"))
+    }
+
+    @Test
+    internal fun `execute cutSegments keeps null messageKey when multiple segments and cleanup fail`() = runTest {
+        val clip = createDummyClip(
+            segments = listOf(
+                TrimSegment(startMs = 0, endMs = 500, action = SegmentAction.KEEP),
+                TrimSegment(startMs = 500, endMs = 1000, action = SegmentAction.KEEP)
+            )
+        )
+        val params = ExportUseCase.Params(
+            clips = listOf(clip),
+            selectedClipIndex = 0,
+            keepAudio = true,
+            keepVideo = true,
+            rotationOverride = null,
+            mergeSegments = false
+        )
+
+        coEvery { repository.createMediaOutputUri(any(), any()) } returnsMany listOf("out_1", "out_2")
+        coEvery { repository.executeLosslessCut(any(), any(), any(), any(), any(), any(), any(), any()) } returns
+            Result.failure(Exception("Cut boom"))
+        coEvery { repository.deleteOutput("out_1") } returns false
+        coEvery { repository.deleteOutput("out_2") } returns true
+
+        val failure = useCase.execute(params).toList().last() as ExportUseCase.Result.Failure
+        assertNull(failure.messageKey)
+        assertTrue(failure.error.contains("Failed to clean up output: out_1"))
+    }
 }

@@ -314,4 +314,5 @@
     <string name="export_error_segment_failed">Segment %1$d fehlgeschlagen: %2$s</string>
     <string name="export_error_merge_failed">Zusammenfügen fehlgeschlagen: %1$s</string>
     <string name="export_error_unknown">Export fehlgeschlagen: %1$s</string>
+    <string name="export_error_with_cleanup">%1$s\nBereinigung der Ausgabe fehlgeschlagen: %2$s</string>
 </resources>
