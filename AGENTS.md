@@ -1,24 +1,24 @@
+## Context Pointers
+
+- Architecture, threading, storage lifecycle, format matrix: `docs/architecture.md`
+- Domain terms & interface contracts: `GLOSSARY.md`
+- Dev setup, scripts, CI gates, build tooling notes: `CONTRIBUTING.md`
+- Module/import/Compose/`File` guardrails (enforced by Konsist): `app/src/test/java/com/tazztone/losslesscut/ArchitectureTest.kt`
+
 ## Verification
 
-- Run `GRADLE_USER_HOME=/tmp/lossless-cut-gradle ./scripts/dev-scripts/project-verify.sh`; if Gradle reports a read-only cache/lock or unusable wildcard IP, rerun with approved escalation.
-- Run `GRADLE_USER_HOME=/tmp/lossless-cut-gradle ./scripts/dev-scripts/gradle-test.sh <module> "*"`; keep the quoted wildcard (`:core:domain` uses `:test`, Android modules use `:testDebugUnitTest`).
+- Verify code changes with `./scripts/dev-scripts/project-verify.sh` or `./scripts/dev-scripts/gradle-test.sh <module> "*"` (keep quoted wildcard; `:core:domain` uses `:test`, Android modules use `:testDebugUnitTest`).
+- Read-only reviews inspect the diff without running Gradle unless asked.
+- Scripts use `~/.gradle` (or `GRADLE_USER_HOME` if set). In sandboxed runs, `~/.gradle` is mounted read-only (`.lck` errors); rerun Gradle commands with approved escalation.
 
-## Architecture and Storage
+## Unwritten Rules & Gotchas
 
-- Access user/shared media only through SAF or `ContentResolver`; `java.io.File` is allowed only for app-private storage such as cache data.
-- Keep `:engine` behind Hilt and `:core:domain` interfaces (`:app` uses `runtimeOnly(:engine)`); keep `:core:domain` pure JVM with no AndroidX or Hilt imports.
-- Keep Compose under `:app/ui/compose/**`; do not use Compose for custom views or timeline rendering.
-
-## Runtime and Tests
-
-- Serialize `MediaExtractor`/`MediaMuxer` work on the dedicated single-threaded engine dispatcher; rethrow `CancellationException` before generic catches and call `ensureActive()` in loops.
-- Put native engine instrumented tests under `:engine/src/androidTest`; catch `UnsupportedOperationException` when finalizing `IS_PENDING=0` for SAF or FileProvider URIs.
-- For instrumented UI/screenshot tests, wake device with `KEYCODE_WAKEUP` / `wm dismiss-keyguard` and keep screen active (`stay_on_while_plugged_in 7`); capture display via `screencap -p` to shared storage (`/sdcard/Download/`).
-- `UiAutomation.executeShellCommand()` executes `execvp` directly without a shell interpreter; avoid compound operators (`&&`, `||`, pipes) or wrap with `sh -c "..."`.
-
-## Environment and Changes
-
-- Verify actual files under `com/tazztone/losslesscut` with `rg` before editing; inspect `git status` before staging, and rerun `git add`/`git commit` with approved escalation if `.git/index.lock` is read-only.
-- When adding or editing UI string keys in `values/strings.xml`, always add matching German translations in `values-de/strings.xml` to avoid Android Lint `MissingTranslation` failures.
-- If data class signatures change and Gradle reports synthetic constructor `NoSuchMethodError` in tests, run `./scripts/dev-scripts/project-clean.sh --all` to wipe stale persistent bytecode cache. Same remedy when release-only Kotlin compile reports phantom `Unresolved reference` errors that a `./gradlew :app:compileReleaseKotlin --rerun-tasks` recompile clears.
-- Run `./scripts/dev-scripts/generate-screenshots.sh` for documentation screenshots; AGP uninstalls target packages on test completion, which the script automatically restores.
+- **Storage**: Konsist bans `java.io.File` in `:core:domain` and `:app/src/main/`; use SAF/`ContentResolver` for user media and app-private storage (`noBackupFilesDir`/`cacheDir`) in `:core:data` and `:engine`.
+- **Native engine**: Serialize `MediaExtractor`/`MediaCodec`/`MediaMuxer` work on the single-threaded engine dispatcher; call `ensureActive()` in loops and rethrow `CancellationException` before generic catches.
+- **Engine instrumented tests**: Place under `:engine/src/androidTest`; catch `UnsupportedOperationException` when finalizing `IS_PENDING=0` on SAF/FileProvider URIs.
+- **UI/screenshot tests**: Wake device (`KEYCODE_WAKEUP` / `wm dismiss-keyguard`), keep screen active (`stay_on_while_plugged_in 7`), capture via `screencap -p` to `/sdcard/Download/`.
+- **`UiAutomation.executeShellCommand()`**: Invokes `execvp` directly without a shell; wrap compound operators or pipes with `sh -c "..."`.
+- **Localization**: Mirror every added/edited key in `values/strings.xml` inside `values-de/strings.xml` to avoid Android Lint `MissingTranslation` failures.
+- **Stale bytecode cache**: On synthetic constructor `NoSuchMethodError` after data class signature changes, or phantom release-only `Unresolved reference` errors, run `./scripts/dev-scripts/project-clean.sh --all`.
+- **Docs screenshots**: Use `./scripts/dev-scripts/generate-screenshots.sh`; it restores packages AGP uninstalls after tests.
+- **Git & paths**: Check paths under `com/tazztone/losslesscut` before editing; inspect `git status` before staging; rerun `git add`/`git commit` with approved escalation if `.git/index.lock` is read-only.
