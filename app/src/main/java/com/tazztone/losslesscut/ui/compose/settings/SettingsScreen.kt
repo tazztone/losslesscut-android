@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tazztone.losslesscut.R
+import com.tazztone.losslesscut.data.AppPreferences
 import com.tazztone.losslesscut.viewmodel.SettingsUiState
 
 @Composable
@@ -208,18 +209,18 @@ fun SettingsScreen(
                     description = stringResource(R.string.setting_cache_capacity_desc),
                     currentValue = uiState.cacheCapacityMB,
                     displayValueProvider = { value ->
-                        if (value == 1000) {
+                        if (value == AppPreferences.MAX_CACHE_CAPACITY_MB) {
                             stringResource(R.string.preset_gib, 1)
                         } else {
                             stringResource(R.string.preset_mib, value)
                         }
                     },
-                    valueRange = 50f..1000f,
+                    valueRange = AppPreferences.MIN_CACHE_CAPACITY_MB.toFloat()..AppPreferences.MAX_CACHE_CAPACITY_MB.toFloat(),
                     presets = listOf(
                         100 to stringResource(R.string.preset_mib, 100),
                         250 to stringResource(R.string.preset_mib, 250),
                         500 to stringResource(R.string.preset_mib, 500),
-                        1000 to stringResource(R.string.preset_gib, 1)
+                        AppPreferences.MAX_CACHE_CAPACITY_MB to stringResource(R.string.preset_gib, 1)
                     ),
                     onValueChanged = onCacheCapacityChanged
                 )

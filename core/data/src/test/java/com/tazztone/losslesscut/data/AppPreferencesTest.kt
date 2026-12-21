@@ -88,4 +88,18 @@ class AppPreferencesTest {
         val lang = preferences.languageFlow.first()
         assertEquals("de", lang)
     }
+
+    @Test
+    fun testSetCacheCapacityAcceptsOneGiBAndRejectsAbove() = runTest {
+        preferences.setCacheCapacityMB(AppPreferences.MAX_CACHE_CAPACITY_MB)
+        assertEquals(1024, preferences.cacheCapacityMBFlow.first())
+
+        val threw = try {
+            preferences.setCacheCapacityMB(AppPreferences.MAX_CACHE_CAPACITY_MB + 1)
+            false
+        } catch (_: IllegalArgumentException) {
+            true
+        }
+        assertEquals(true, threw)
+    }
 }

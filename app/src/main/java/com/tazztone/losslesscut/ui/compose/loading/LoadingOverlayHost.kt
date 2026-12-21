@@ -1,5 +1,6 @@
 package com.tazztone.losslesscut.ui.compose.loading
 
+import android.view.View
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
@@ -32,7 +33,12 @@ class LoadingOverlayHost(private val composeView: ComposeView) {
                 LoadingOverlay(
                     progress = uiState.progress,
                     message = uiState.message,
-                    isVisible = uiState.isVisible
+                    isVisible = uiState.isVisible,
+                    onHidden = {
+                        if (!state.value.isVisible && composeView.visibility != View.GONE) {
+                            composeView.visibility = View.GONE
+                        }
+                    }
                 )
             }
         }
@@ -45,6 +51,7 @@ class LoadingOverlayHost(private val composeView: ComposeView) {
             message = message,
             accentColorName = accentColorName
         )
+        composeView.visibility = View.VISIBLE
     }
 
     fun hide() {

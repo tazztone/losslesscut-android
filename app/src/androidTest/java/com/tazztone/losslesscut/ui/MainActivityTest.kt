@@ -20,14 +20,17 @@ class MainActivityTest {
     @Test
     fun testUIElementsVisible() {
         val loadMediaText = composeTestRule.activity.getString(R.string.load_media)
+        val settingsDesc = composeTestRule.activity.getString(R.string.settings)
+        val aboutDesc = composeTestRule.activity.getString(R.string.about_title)
         composeTestRule.onNodeWithText(loadMediaText).assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Settings").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("About LosslessCut").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(settingsDesc).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(aboutDesc).assertIsDisplayed()
     }
 
     @Test
     fun testAboutDialogShows() {
-        composeTestRule.onNodeWithContentDescription("About LosslessCut").performClick()
+        val aboutDesc = composeTestRule.activity.getString(R.string.about_title)
+        composeTestRule.onNodeWithContentDescription(aboutDesc).performClick()
         val okText = composeTestRule.activity.getString(R.string.ok)
         androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(okText))
             .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))

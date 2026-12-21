@@ -342,7 +342,6 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                     viewModel.uiState.collect { state ->
                         when (state) {
                             is VideoEditingUiState.Loading -> {
-                                binding.loadingScreen.root.visibility = View.VISIBLE
                                 loadingOverlayHost.show(
                                     progress = state.progress,
                                     message = state.message?.asString(requireContext()),
@@ -350,12 +349,10 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                                 )
                             }
                             is VideoEditingUiState.Success -> {
-                                binding.loadingScreen.root.visibility = View.GONE
                                 loadingOverlayHost.hide()
                                 handleSuccessState(state)
                             }
                             is VideoEditingUiState.Error -> {
-                                binding.loadingScreen.root.visibility = View.GONE
                                 loadingOverlayHost.hide()
                                 showErrorDialog(state.error.asString(requireContext()))
                             }

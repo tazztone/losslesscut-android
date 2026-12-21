@@ -133,7 +133,7 @@ LosslessCut writes output media directly to destination URIs without full temp c
 Versioned binary payloads (see [GLOSSARY.md](GLOSSARY.md) for file names/versions) written atomically:
 - Keys include source URI, media metadata, and analysis parameters so changed clips/configs never reuse stale data.
 - Reads refresh access time; expired entries are evicted by age, then LRU down to the configured byte cap.
-- Settings persist max size (50–1000 MiB) and retention (1–90 days); clearing never affects source media or editing sessions.
+- Settings persist max size (50–1024 MiB / 1 GiB) and retention (1–90 days); clearing never affects source media or editing sessions.
 
 ### Editing Session Persistence (`noBackupFilesDir/editing_sessions`)
 `VideoEditingRepositoryImpl` stores serialized clip state and a recency index (capped at 5 sessions) under app-private storage. Source files remain user-owned SAF/`ContentResolver` URIs. Sessions are removed on discard, completed export, or unreadable source URI.

@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -91,10 +93,18 @@ fun LoadingOverlay(
     progress: Int,
     message: String?,
     isVisible: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onHidden: () -> Unit = {}
 ) {
+    val transitionState = remember { MutableTransitionState(isVisible) }
+    transitionState.targetState = isVisible
+    val isExitComplete = transitionState.isIdle && !transitionState.currentState && !transitionState.targetState
+    LaunchedEffect(isExitComplete) {
+        if (isExitComplete) onHidden()
+    }
+
     AnimatedVisibility(
-        visible = isVisible,
+        visibleState = transitionState,
         enter = fadeIn(animationSpec = tween(300)),
         exit = fadeOut(animationSpec = tween(250)),
         modifier = modifier

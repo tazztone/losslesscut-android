@@ -198,7 +198,7 @@ class AppPreferences @Inject constructor(
         const val MAX_FRAME_STEP = 30
         const val DEFAULT_CACHE_CAPACITY_MB = 250
         const val MIN_CACHE_CAPACITY_MB = 50
-        const val MAX_CACHE_CAPACITY_MB = 1000
+        const val MAX_CACHE_CAPACITY_MB = 1024
         const val DEFAULT_CACHE_RETENTION_DAYS = 30
         const val MIN_CACHE_RETENTION_DAYS = 1
         const val MAX_CACHE_RETENTION_DAYS = 90

@@ -48,7 +48,7 @@ class SettingsScreenTest {
                                 snapshotFormat = "JPEG",
                                 jpgQuality = 90,
                                 visualFrameStep = 10,
-                                cacheCapacityMB = 1000,
+                                cacheCapacityMB = 1024,
                                 cacheRetentionDays = 1,
                                 cacheUsageBytes = 2L * 1024L * 1024L,
                                 isClearingCache = false,
