@@ -1,6 +1,6 @@
 # Contributing to LosslessCut (MP4)
 
-Local setup, developer scripts, verification gates, build tooling notes, and release secrets for LosslessCut (Android). For architecture and domain terms, see [docs/architecture.md](docs/architecture.md) and [GLOSSARY.md](GLOSSARY.md).
+Local setup, developer scripts, verification gates, build tooling notes, and release secrets for LosslessCut (Android). For architecture and domain terms, see [ARCHITECTURE.md](ARCHITECTURE.md) and [GLOSSARY.md](GLOSSARY.md).
 
 ---
 

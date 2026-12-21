@@ -6,7 +6,7 @@
 **LosslessCut (MP4)** is an open-source Android app for **instant, lossless media trimming and merging**. It remuxes compatible codecs (**H.264, H.265, AAC**) into `.mp4` and `.m4a` containers directly without re-encoding.
 
 <p align="center">
-  <img src="docs/images/ic_banner.webp" width="400" alt="LosslessCut Banner">
+  <img src=".github/images/ic_banner.webp" width="400" alt="LosslessCut Banner">
 </p>
 
 ## Key Features
@@ -44,20 +44,20 @@
 
 ### Editor & Timeline
 <p align="center">
-  <img src="docs/images/screenshot_landscape.webp" width="64%" alt="Main Editor Landscape">
-  <img src="docs/images/screenshot_portrait.webp" width="28%" alt="Portrait Mode">
+  <img src=".github/images/screenshot_landscape.webp" width="64%" alt="Main Editor Landscape">
+  <img src=".github/images/screenshot_portrait.webp" width="28%" alt="Portrait Mode">
 </p>
 
 ### Smart Cut & Automation
 <p align="center">
-  <img src="docs/images/screenshot_smart_cut_silence.webp" width="46%" alt="Silence Detection">
-  <img src="docs/images/screenshot_smart_cut_visual.webp" width="46%" alt="Visual Detection">
+  <img src=".github/images/screenshot_smart_cut_silence.webp" width="46%" alt="Silence Detection">
+  <img src=".github/images/screenshot_smart_cut_visual.webp" width="46%" alt="Visual Detection">
 </p>
 
 ### Dashboard & Settings
 <p align="center">
-  <img src="docs/images/screenshot_dashboard.webp" width="46%" alt="Dashboard Screen">
-  <img src="docs/images/screenshot_settings.webp" width="46%" alt="Settings Screen">
+  <img src=".github/images/screenshot_dashboard.webp" width="46%" alt="Dashboard Screen">
+  <img src=".github/images/screenshot_settings.webp" width="46%" alt="Settings Screen">
 </p>
 
 ## How It Works
@@ -95,7 +95,7 @@ Report vulnerabilities privately via [GitHub security advisories](https://github
 
 ## Documentation
 
-- [Architecture & Technical Reference](docs/architecture.md) — module layout, workflows, storage lifecycle, format matrix.
+- [Architecture & Technical Reference](ARCHITECTURE.md) — module layout, workflows, storage lifecycle, format matrix.
 - [Domain Model & Glossary](GLOSSARY.md) — ubiquitous domain language and interface contracts.
 - [Contributing Guide](CONTRIBUTING.md) — setup, dev scripts, CI gates, build tooling notes, release secrets.
 - [Privacy Policy](docs/privacy.html) — SAF privacy model.

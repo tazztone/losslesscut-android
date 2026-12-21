@@ -1,6 +1,6 @@
 ## Context Pointers
 
-- Architecture, threading, storage lifecycle, format matrix: `docs/architecture.md`
+- Architecture, threading, storage lifecycle, format matrix: `ARCHITECTURE.md`
 - Domain terms & interface contracts: `GLOSSARY.md`
 - Dev setup, scripts, CI gates, build tooling notes: `CONTRIBUTING.md`
 - Module/import/Compose/`File` guardrails (enforced by Konsist): `app/src/test/java/com/tazztone/losslesscut/ArchitectureTest.kt`

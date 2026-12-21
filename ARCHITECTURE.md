@@ -1,6 +1,6 @@
 # LosslessCut Architecture & Technical Reference
 
-System architecture, module layout, workflows, storage lifecycle, and format compatibility for LosslessCut (Android). Domain terminology and interface contracts live in [GLOSSARY.md](../GLOSSARY.md).
+System architecture, module layout, workflows, storage lifecycle, and format compatibility for LosslessCut (Android). Domain terminology and interface contracts live in [GLOSSARY.md](GLOSSARY.md).
 
 ---
 
@@ -41,7 +41,7 @@ MVVM + Clean Architecture with Kotlin Coroutines/Flows and native Android media 
 
 ## 2. Guardrails & Behavioral Invariants
 
-Import/module boundaries (pure JVM `:core:domain`, `:app` `runtimeOnly(:engine)`, `java.io.File` banned in `:core:domain` and `:app/src/main/`, Compose confinement, engine→data isolation, use-case package/naming) are enforced automatically by Konsist in [ArchitectureTest.kt](../app/src/test/java/com/tazztone/losslesscut/ArchitectureTest.kt).
+Import/module boundaries (pure JVM `:core:domain`, `:app` `runtimeOnly(:engine)`, `java.io.File` banned in `:core:domain` and `:app/src/main/`, Compose confinement, engine→data isolation, use-case package/naming) are enforced automatically by Konsist in [ArchitectureTest.kt](app/src/test/java/com/tazztone/losslesscut/ArchitectureTest.kt).
 
 Behavioral invariants not checked by Konsist:
 - **Single-threaded native engine**: Serialize all `MediaExtractor`, `MediaCodec`, and `MediaMuxer` calls on the dedicated single-threaded engine dispatcher.
@@ -130,7 +130,7 @@ LosslessCut writes output media directly to destination URIs without full temp c
 - **Non-MediaStore URIs**: `MediaFinalizerImpl` catches `UnsupportedOperationException` when setting `IS_PENDING = 0` on SAF/FileProvider URIs.
 
 ### Analysis Cache (`noBackupFilesDir/analysis_cache`)
-Versioned binary payloads (see [GLOSSARY.md](../GLOSSARY.md) for file names/versions) written atomically:
+Versioned binary payloads (see [GLOSSARY.md](GLOSSARY.md) for file names/versions) written atomically:
 - Keys include source URI, media metadata, and analysis parameters so changed clips/configs never reuse stale data.
 - Reads refresh access time; expired entries are evicted by age, then LRU down to the configured byte cap.
 - Settings persist max size (50–1000 MiB) and retention (1–90 days); clearing never affects source media or editing sessions.

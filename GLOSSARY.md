@@ -1,6 +1,6 @@
 # LosslessCut Domain Model & Glossary
 
-Ubiquitous domain terms, interfaces, and module seams. For architecture, workflows, and storage lifecycle, see [docs/architecture.md](docs/architecture.md).
+Ubiquitous domain terms, interfaces, and module seams. For architecture, workflows, and storage lifecycle, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Core Editing Domain (`:core:domain`)
 

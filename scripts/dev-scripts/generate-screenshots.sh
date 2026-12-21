@@ -5,7 +5,7 @@
 # Golden Device Profile: Google Pixel 7/8 (or 1080x2400 @ 420dpi), API 34+
 # This script standardizes System UI, pushes test media, executes instrumented
 # screenshot tests, pulls captured framebuffers, converts them to high-efficiency
-# WebP assets, and updates docs/images.
+# WebP assets, and updates .github/images.
 # ==============================================================================
 
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-DOCS_IMAGES_DIR="$PROJECT_ROOT/docs/images"
+DOCS_IMAGES_DIR="$PROJECT_ROOT/.github/images"
 ASSET_FILE="$PROJECT_ROOT/assets/example_files/SpatCut_20260113230858.mp4"
 DEVICE_STAGING_PATH="/data/local/tmp/SpatCut_20260113230858.mp4"
 DEVICE_EXPORT_DIR="/sdcard/Download/losslesscut_screenshots"
@@ -50,7 +50,7 @@ for arg in "$@"; do
         --help|-h)
             echo "Usage: $0 [--dry-run | --verify-only | --clean]"
             echo "  --dry-run      Validate environment, tools, and prerequisites without running tests"
-            echo "  --verify-only  Verify existing WebP screenshots in docs/images/"
+            echo "  --verify-only  Verify existing WebP screenshots in .github/images/"
             echo "  --clean        Clean temporary and device screenshot artifacts"
             exit 0
             ;;
