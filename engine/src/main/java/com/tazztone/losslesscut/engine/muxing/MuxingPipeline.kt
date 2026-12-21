@@ -102,13 +102,14 @@ public class MuxingPipeline @Inject constructor(
             if (plan.trackMap.isEmpty()) {
                 Result.failure(IOException("No tracks found"))
             } else {
-                val (result, releasedMuxer) = runCutPipeline(extractor, muxerWriter, pfd, plan, request)
-                if (releasedMuxer) muxerWriter = null
-                if (result.isSuccess) {
+                val outcome = runCutPipeline(extractor, muxerWriter, pfd, plan, request)
+                if (outcome.muxerReleased) muxerWriter = null
+                // runCutPipeline closes pfd only on the success path.
+                if (outcome.result.isSuccess) {
                     pfd = null
                     success = true
                 }
-                result
+                outcome.result
             }
         } catch (e: CancellationException) {
             throw e
@@ -129,13 +130,18 @@ public class MuxingPipeline @Inject constructor(
         return cutResult
     }
 
+    private data class CutPipelineOutcome(
+        val result: Result<String>,
+        val muxerReleased: Boolean
+    )
+
     private suspend fun runCutPipeline(
         extractor: MediaExtractor,
         muxerWriter: MuxerWriter,
         pfd: ParcelFileDescriptor,
         plan: SelectedTrackPlan,
         request: MuxingCutRequest
-    ): Pair<Result<String>, Boolean> {
+    ): CutPipelineOutcome {
         val endUs = resolveCutEndUs(request.endMs, plan.durationUs)
         if (plan.hasVideoTrack && request.rotationOverride != null) {
             muxerWriter.setOrientationHint(request.rotationOverride)
@@ -146,14 +152,20 @@ public class MuxingPipeline @Inject constructor(
             plan, request.startMs * MS_TO_US, endUs, ByteBuffer.allocateDirect(plan.bufferSize)
         )
         if (copiedTracks.isEmpty()) {
-            return Result.failure<String>(IOException("No samples found in requested range")) to false
+            return CutPipelineOutcome(
+                result = Result.failure(IOException("No samples found in requested range")),
+                muxerReleased = false
+            )
         }
         if (!muxerWriter.stopAndReleaseSafely()) {
-            return Result.failure<String>(IOException("Failed to finalize muxer")) to true
+            return CutPipelineOutcome(
+                result = Result.failure(IOException("Failed to finalize muxer")),
+                muxerReleased = true
+            )
         }
         pfd.close()
         finalizeCutMedia(request.outputUri, plan.hasVideoTrack)
-        return Result.success(request.outputUri) to true
+        return CutPipelineOutcome(result = Result.success(request.outputUri), muxerReleased = true)
     }
 
     private fun resolveCutEndUs(endMs: Long, durationUs: Long): Long = when {

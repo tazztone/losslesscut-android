@@ -63,13 +63,7 @@ class LosslessEngineImpl @Inject constructor(
             Log.e(TAG, "Failed to read metadata from authority: $authority", e)
             Result.failure(e)
         } finally {
-            try {
-                retriever.release()
-            } catch (e: IOException) {
-                Log.w(TAG, "Failed to release retriever", e)
-            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
-                Log.w(TAG, "Failed to release retriever", e)
-            }
+            retriever.releaseQuietly()
             extractor.release()
         }
     }
@@ -138,13 +132,18 @@ class LosslessEngineImpl @Inject constructor(
             Log.e(TAG, "Failed to capture frame at $positionMs from authority: ${Uri.parse(uri).authority}", e)
             null
         } finally {
-            try {
-                retriever.release()
-            } catch (e: IOException) {
-                Log.w(TAG, "Failed to release retriever", e)
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to release retriever", e)
-            }
+            retriever.releaseQuietly()
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun MediaMetadataRetriever.releaseQuietly() {
+        try {
+            release()
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to release retriever", e)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Failed to release retriever", e)
         }
     }
 

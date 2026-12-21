@@ -49,30 +49,23 @@ class AppPreferences @Inject constructor(
         return sharedPrefs.getString("accent_color", "cyan") ?: "cyan"
     }
 
+    private val rawPreferencesFlow: Flow<Preferences> = context.dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+
     private fun <T> preferenceFlow(
         key: Preferences.Key<T>,
         defaultValue: T
-    ): Flow<T> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences -> preferences[key] ?: defaultValue }
+    ): Flow<T> = rawPreferencesFlow.map { preferences -> preferences[key] ?: defaultValue }
 
     private fun nullablePreferenceFlow(
         key: Preferences.Key<String>
-    ): Flow<String?> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences -> preferences[key] }
+    ): Flow<String?> = rawPreferencesFlow.map { preferences -> preferences[key] }
 
     val accentColorFlow: Flow<String> = preferenceFlow(PreferencesKeys.ACCENT_COLOR, "cyan")
 
