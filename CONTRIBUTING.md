@@ -1,20 +1,19 @@
 # Contributing to LosslessCut (MP4)
 
-Thank you for your interest in contributing! This guide outlines local environment setup, developer tooling, coding standards, and verification steps.
+Local setup, developer scripts, verification gates, build tooling notes, and release secrets for LosslessCut (Android). For architecture and domain terms, see [docs/architecture.md](docs/architecture.md) and [GLOSSARY.md](GLOSSARY.md).
 
 ---
 
-## 🚀 Quick Start & Development Setup
+## Quick Start
 
 ### Prerequisites
 - **JDK 17 or 21**
 - **Android SDK 36** (Target) / **29** (Min)
-- **AGP 9.0+ / Gradle 9.2+**
+- **AGP 9.0+ / Gradle 9.2+** (exact versions in `gradle/libs.versions.toml` and `gradle/wrapper/gradle-wrapper.properties`)
 - **ADB** (in system `PATH`)
 
 ### Building & Running
 ```bash
-# Clone the repository
 git clone https://github.com/tazztone/lossless-video-cut.git
 cd lossless-video-cut
 
@@ -27,83 +26,88 @@ cd lossless-video-cut
 
 ---
 
-## 🛠️ Developer Scripts Suite & Automation
-
-All developer automation scripts reside under `./scripts/dev-scripts/`:
+## Developer Scripts (`./scripts/dev-scripts/`)
 
 | Script | Command | Purpose |
 | :--- | :--- | :--- |
-| **Verification Gate** | `./scripts/dev-scripts/project-verify.sh` | Executes Detekt, unit tests, Lint, Kover reports, and the domain coverage threshold sequentially. |
-| **Targeted Testing** | `./scripts/dev-scripts/gradle-test.sh <module> "*"` | Runs unit tests for specific modules (`:core:domain`, `:engine`, `:app`). |
-| **Screenshot Pipeline** | `./scripts/dev-scripts/generate-screenshots.sh [--verify-only]` | Runs instrumented test suite to capture, pull, and convert documentation screenshots to WebP. |
-| **Launch App** | `./scripts/dev-scripts/adb-run-app.sh` | Builds and launches debug APK on target device. |
-| **Smart Reinstall** | `./scripts/dev-scripts/adb-reinstall.sh` | Installs latest debug APK preserving data, falling back to clean reinstall on signature/version conflicts. |
-| **Logcat Stream** | `./scripts/dev-scripts/adb-logcat.sh` | Streams filtered logcat logs for `com.tazztone.losslesscut`. |
-| **Clean Caches** | `./scripts/dev-scripts/project-clean.sh [--all]` | Cleans Gradle build outputs; `--all` / `--cache` also wipes persistent transform/build cache directories. |
+| **Verification Gate** | `./scripts/dev-scripts/project-verify.sh` | Runs Detekt, unit tests, Lint, Kover HTML report, domain coverage gate, and release-manifest network-permission check sequentially. |
+| **Targeted Testing** | `./scripts/dev-scripts/gradle-test.sh <module> "*"` | Runs unit tests for a module (`:core:domain` uses `:test`; Android modules use `:testDebugUnitTest`). |
+| **Screenshot Pipeline** | `./scripts/dev-scripts/generate-screenshots.sh [--verify-only]` | Captures, pulls, and converts documentation screenshots to WebP; restores packages uninstalled by AGP. |
+| **Launch App** | `./scripts/dev-scripts/adb-run-app.sh` | Builds and launches the debug APK on a connected device. |
+| **Smart Reinstall** | `./scripts/dev-scripts/adb-reinstall.sh` | Installs debug APK preserving data, falling back to clean reinstall on signature/version conflict. |
+| **Logcat Stream** | `./scripts/dev-scripts/adb-logcat.sh` | Streams filtered logcat for `com.tazztone.losslesscut`. |
+| **Clean Caches** | `./scripts/dev-scripts/project-clean.sh [--all]` | Cleans build outputs; `--all` / `--cache` also removes Gradle build/transform/jar caches under `${GRADLE_USER_HOME:-$HOME/.gradle}/caches/`. |
 
 > [!NOTE]
-> All scripts under `./scripts/dev-scripts/` automatically configure `GRADLE_USER_HOME` to `/tmp/lossless-cut-gradle` if not already defined.
+> All scripts use your default Gradle home (`~/.gradle`), or `GRADLE_USER_HOME` if already set.
 
 ---
 
-## 📐 Architectural Standards & Enforcement
+## Architectural Guardrails (Konsist)
 
-We enforce **MVVM + Clean Architecture** with strict layer boundaries. For full architectural specifications, see [docs/architecture.md](docs/architecture.md).
-
-### Konsist Architectural Guardrails (`ArchitectureTest.kt`)
-Module isolation is automatically enforced in CI via Konsist unit tests:
-1. **Pure JVM Domain**: `:core:domain` must remain pure JVM (zero `android.*` or `hilt` imports).
-2. **Engine Encapsulation**: `:app` accesses `:engine` strictly via `runtimeOnly(:engine)` and domain interfaces.
-3. **Storage Access**: Shared media access must rely on Storage Access Framework (SAF) or `ContentResolver` (`java.io.File` is forbidden for shared storage).
-4. **UI Scoping**: Jetpack Compose is restricted to `:app/ui/compose/**`.
-
----
-
-## 🧪 Pull Request & CI Verification Gates
-
-Before opening or merging a Pull Request, every change must pass the 4-gate verification pipeline. The script runs these Gradle tasks sequentially because Android Lint and generated KSP/Hilt sources can conflict when their work overlaps:
-
-1. **Gate 1: Static Analysis & Formatting** — Detekt rules (`./gradlew detekt`) pass cleanly.
-2. **Gate 2: Unit Tests** — All JVM unit tests pass in `:core:domain`, `:engine`, and `:app`.
-3. **Gate 3: Android Lint** — Zero severe lint issues across all modules (`./gradlew lint`).
-4. **Gate 4: Code Coverage Target** — Kover generates reports and verifies the repository target (at least 80% domain coverage).
-
-Execute the full suite locally prior to pushing:
-```bash
-./scripts/dev-scripts/project-verify.sh
-```
+Module and code boundaries are enforced automatically in unit tests by [ArchitectureTest.kt](app/src/test/java/com/tazztone/losslesscut/ArchitectureTest.kt) (9 rules):
+- `:core:domain` has no `android.*`/`androidx.*` or `dagger.hilt.*` imports.
+- `:app/src/main/` does not import `com.tazztone.losslesscut.engine.*` classes directly (`runtimeOnly(:engine)`).
+- `:core:domain` and `:app/src/main/` do not import `java.io.File` at all (app-private `File` usage belongs in `:core:data` / `:engine`).
+- `:app/customviews/` does not import Compose; Compose imports outside `/ui/compose/` are restricted to `ComposeView` and `ViewCompositionStrategy`.
+- `:engine` does not import `StorageUtils` or `com.tazztone.losslesscut.data.*`.
+- Production `*UseCase` classes reside in `..domain.usecase..`, and top-level classes there end in `UseCase` (except `VisualSegmentFilter`).
 
 ---
 
-## 🚀 Release Pipeline & Keystore Secrets
+## Verification & CI Gates
 
-Production release tags and manual release dispatches use `.github/workflows/release.yml` and require GitHub Repository Secrets to sign release APKs/AABs and publish to GitHub Releases and Google Play Store. Manual dispatches require a semantic `version_name` such as `1.2.3`; tag pushes use the version in the `v*` tag. Signing passwords and aliases are provided to Gradle through environment variables; they are not placed in command-line `-P` arguments.
+### Local Verification (`./scripts/dev-scripts/project-verify.sh`)
+Runs tasks sequentially to avoid Android Lint vs generated KSP/Hilt source races:
+1. `detekt`
+2. `testDebugUnitTest`
+3. `lint`
+4. `koverHtmlReport`
+5. `:core:domain:koverVerify` (≥80% line coverage)
+6. `:app:processReleaseMainManifest` + grep failing if `INTERNET` or `ACCESS_NETWORK_STATE` appears in the merged release manifest
 
-### Required GitHub Secrets
+### GitHub Actions CI (`.github/workflows/ci.yml`)
+Runs on `main` pushes and PRs (JDK 21, Zulu):
+1. `./gradlew test koverXmlReport`
+2. `./gradlew :core:domain:koverVerify`
+3. `./gradlew lintDebug`
+4. `./gradlew detekt`
+
+---
+
+## Build Tooling Notes
+
+Exact dependency and SDK versions live in [`gradle/libs.versions.toml`](gradle/libs.versions.toml), Gradle version in [`gradle/wrapper/gradle-wrapper.properties`](gradle/wrapper/gradle-wrapper.properties), and active flags in [`gradle.properties`](gradle.properties).
+
+- **Notable flag rationale**:
+  - `android.disallowKotlinSourceSets=true`: enabled for KSP 2.3.5 / AGP 9.0 compatibility.
+  - `org.gradle.configuration-cache=true`, `parallel=true`, `caching=true`: verified speed optimizations.
+  - `-Xshare:off` (in `org.gradle.jvmargs`): suppresses OpenJDK CDS noise warnings.
+- **Known compatibility warnings**:
+  - `ReportingExtension.file(String)` deprecation from Detekt 1.23.8 — pending Detekt 2.0 stable.
+  - Gradle 10 incompatibility notice from plugin internals — pending AGP 9.1 stable.
+- **Open upgrades**:
+  - [ ] AGP 9.1 stable
+  - [ ] Detekt 2.0 stable
+
+---
+
+## Release Pipeline & Keystore Secrets
+
+Production release tags (`v*`) and manual dispatches (requiring semantic `version_name`, e.g. `1.2.3`) run via `.github/workflows/release.yml` using GitHub Repository Secrets. Signing credentials pass through environment variables rather than CLI `-P` arguments.
 
 | Secret Name | Description |
 | :--- | :--- |
-| **`ANDROID_KEYSTORE_BASE64`** | Base64-encoded string of the `.jks`/`.keystore` release signing key (`base64 -w 0 app/release.keystore`). |
-| **`ANDROID_KEYSTORE_PASSWORD`** | Password for the Java Keystore store. |
-| **`ANDROID_KEY_ALIAS`** | Alias name of the release key inside the keystore. |
-| **`ANDROID_KEY_PASSWORD`** | Password for the key alias. |
-| **`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`** | Service Account JSON credentials for Google Play Store publishing. |
-
-### Configuring Secrets via GitHub CLI (`gh`)
-
-You can set or update all repository release secrets directly from your terminal using `gh cli`:
+| **`ANDROID_KEYSTORE_BASE64`** | Base64-encoded release keystore (`base64 -w 0 app/release.keystore`). |
+| **`ANDROID_KEYSTORE_PASSWORD`** | Keystore password. |
+| **`ANDROID_KEY_ALIAS`** | Key alias inside the keystore. |
+| **`ANDROID_KEY_PASSWORD`** | Key alias password. |
+| **`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`** | Service Account JSON for Google Play publishing. |
 
 ```bash
-# 1. Base64 Keystore Secret
 base64 -w 0 app/release.keystore | gh secret set ANDROID_KEYSTORE_BASE64
-
-# 2. Keystore Passwords & Key Alias
 gh secret set ANDROID_KEYSTORE_PASSWORD -b"YOUR_STORE_PASSWORD"
 gh secret set ANDROID_KEY_ALIAS -b"YOUR_KEY_ALIAS"
 gh secret set ANDROID_KEY_PASSWORD -b"YOUR_KEY_PASSWORD"
-
-# 3. Google Play Service Account JSON
 gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON < /path/to/service_account.json
 ```
-
----
