@@ -1,12 +1,12 @@
 # LosslessCut Architecture & Technical Reference
 
-This document provides a technical breakdown of the architecture, layer boundaries, module blueprint, key workflows, storage design, and format compatibility for LosslessCut (Android).
+System architecture, module layout, workflows, storage lifecycle, and format compatibility for LosslessCut (Android). Domain terminology and interface contracts live in [GLOSSARY.md](../GLOSSARY.md).
 
 ---
 
 ## 1. System Architecture
 
-LosslessCut follows **MVVM + Clean Architecture** with strict layer boundaries, reactive state management via Kotlin Coroutines/Flows, and native Android media processing.
+MVVM + Clean Architecture with Kotlin Coroutines/Flows and native Android media processing.
 
 ```
                           ┌───────────────────────────────────────────┐
@@ -32,74 +32,67 @@ LosslessCut follows **MVVM + Clean Architecture** with strict layer boundaries, 
 
 ### Technology Stack
 - **Languages**: Kotlin 2.2+, Gradle Kotlin DSL (`.gradle.kts`)
-- **Media Processing**: Native `MediaExtractor`, `MediaMuxer` (in `:engine`), Media3 / ExoPlayer (Playback UI in `:app`)
-- **Dependency Inversion & Injection**: Domain-level interfaces (`ILosslessEngine`, `IVideoEditingRepository`, `IMediaFinalizer`) resolved via Hilt (`:app`, `:engine`, `:core:data`)
-- **SDK Targets**: Min SDK 29 (Android 10), Target SDK 36 (Android 15 / "Baklava")
-- **Build System**: AGP 9.0+, JDK 17/21 Toolchain
-- **Native Threading**: All `MediaExtractor`, `MediaCodec`, and `MediaMuxer` work is serialized through a dedicated single-threaded engine dispatcher to avoid unsafe concurrent native calls.
+- **Media Processing**: Native `MediaExtractor`, `MediaMuxer` (`:engine`); Media3 / ExoPlayer (playback UI in `:app`)
+- **DI / Boundaries**: Domain interfaces (`ILosslessEngine`, `IVideoEditingRepository`, `IMediaFinalizer`, `IAnalysisCache`) bound via Hilt
+- **SDK Targets**: Min SDK 29 (Android 10), Target SDK 36 (Android 16 / "Baklava")
+- **Build System**: See `gradle/libs.versions.toml` and `CONTRIBUTING.md` (`Build Tooling Notes`)
 
 ---
 
-## 2. Architectural Guardrails & Layer Boundaries
+## 2. Guardrails & Behavioral Invariants
 
-To prevent technical debt and maintain zero-loss performance, the following rules are enforced across the codebase:
+Import/module boundaries (pure JVM `:core:domain`, `:app` `runtimeOnly(:engine)`, `java.io.File` banned in `:core:domain` and `:app/src/main/`, Compose confinement, engine→data isolation, use-case package/naming) are enforced automatically by Konsist in [ArchitectureTest.kt](../app/src/test/java/com/tazztone/losslesscut/ArchitectureTest.kt).
 
-> [!IMPORTANT]
-> 1. **Module Isolation**: `:app` includes `:engine` strictly via `runtimeOnly(:engine)`. Direct code imports of engine classes inside `:app` are forbidden; all invocation flows through Hilt and `:core:domain` interfaces (`ILosslessEngine`).
-> 2. **Pure JVM Domain**: `:core:domain` must remain a pure JVM Kotlin library. Zero `android.*`, `androidx.*`, or Hilt dependencies allowed.
-> 3. **Storage Access Policy**: Shared user media must be accessed exclusively through SAF (`DocumentFile`) or `ContentResolver` / `MediaStore`. Direct `java.io.File` access on external storage is strictly forbidden.
-> 4. **UI Framework Scoping**: Jetpack Compose is restricted to `:app/ui/compose/**` for modular dialogs, bottom sheets, loading overlays, and the main launch dashboard. NLE timeline scrubbing and video player UI rely on custom Android `View` components.
+Behavioral invariants not checked by Konsist:
+- **Single-threaded native engine**: Serialize all `MediaExtractor`, `MediaCodec`, and `MediaMuxer` calls on the dedicated single-threaded engine dispatcher.
+- **Cooperative cancellation**: Call `ensureActive()` inside native decode/extract loops and rethrow `CancellationException` before generic catches so resources release immediately.
+- **Finalization order**: Stop/release `MediaMuxer` and close the output descriptor before calling `IMediaFinalizer` (`IS_PENDING = 0`); remove incomplete outputs on failure where providers allow it.
 
 ---
 
-## 3. Project Structure & Module Breakdown
+## 3. Project Structure
 
 - **`:app`**: Android UI & presentation.
-  - `ui/`: `MainActivity` host, `EditorFragment`, `PlayerManager`, and `ShortcutHandler`.
-  - `customviews/`: Timeline scrubbing (`CustomVideoSeeker`, `SeekerRenderer`, `SeekerGhostRenderer`, `SeekerAccessibilityHelper`).
-  - `ui/compose/`: Isolated Compose dialogs, bottom sheets, loading overlays, and `MainDashboardScreen`.
-  - `viewmodel/`: `VideoEditingViewModel` orchestrating UI events and delegating state to `EditingSession`.
-- **`:core:domain`**: Core business domain (Pure JVM).
-  - `session/`: `EditingSession` domain aggregate managing segment boundaries, undo/redo stacks, and dirty state.
-  - `model/`: `MediaClip`, `TrimSegment`, `FrameAnalysis`, `VisualDetectionConfig`, `WaveformResult`.
-  - `usecase/`: `ExportUseCase`, `SilenceDetectionUseCase`, `SegmentDetectorUseCase`, `ClipManagementUseCase`, `SessionUseCase`, `ExtractSnapshotUseCase`.
-  - `engine/` & `repository/`: Domain interfaces (`ILosslessEngine`, `IVideoEditingRepository`, `IMediaFinalizer`, `IVisualSegmentDetector`).
-- **`:engine`**: Native media extraction & muxing engine.
-  - `muxing/`: Deep pipeline (`MuxingPipeline`, `ExtractorSampleCopier`, `MuxerWriter`, `MergeValidator`, `SegmentGapCalculator`, `TrackInspector`, `SampleTimeMapper`).
-  - `VisualAlgorithms.kt` & `VisualSegmentDetectorImpl.kt`: Frame pHash, SAD, and Laplacian variance analysis.
-  - `AudioWaveformExtractor.kt` & `AudioDecoderImpl.kt`: Low-level PCM audio decoding and amplitude extraction.
-- **`:core:data`**: Storage, repositories, and preferences.
+  - `ui/`: `MainActivity`, `VideoEditingActivity`, `BaseActivity`, `BaseEditingFragment`, `EditorFragment`, `PlayerManager`, `RotationManager`, `ShortcutHandler`, `MediaClipAdapter`.
+  - `ui/editor/`: Editor delegates & overlay controllers (`AddClipsDelegate`, `BackPressDelegate`, `DetectionOverlayNav`, `ExportOptionsDialogPresenter`, `PlaybackProgressTicker`, `PlaylistDelegate`, `SegmentActionPopup`, `SilenceDetectionOverlayController`, `SmartCutOverlayController`, `StrategyConfig`, `TimelineSeekerDelegate`, `VisualDetectionOverlayController`).
+  - `ui/compose/`: Isolated Compose screens/sheets (`dashboard/`, `export/`, `loading/`, `settings/`, `theme/`).
+  - `customviews/`: `CustomVideoSeeker`, `SeekerRenderer`, `SeekerGhostRenderer`, `SeekerTouchHandler`, `SeekerAccessibilityHelper`.
+  - `viewmodel/`: `VideoEditingViewModel`, `ExportController`, `WaveformController`, `SettingsViewModel`, state mappers/models.
+- **`:core:domain`** (Pure JVM):
+  - `session/`: `EditingSession`.
+  - `model/`: `MediaClip`, `TrimSegment`, `FrameAnalysis`, `VisualDetectionConfig`, `WaveformResult`, `DetectionUtils`, `SessionSummary`, `SessionRestoreResult`, `UiText`.
+  - `usecase/`: `ExportUseCase`, `SilenceDetectionUseCase`, `SegmentDetectorUseCase`, `ClipManagementUseCase`, `SessionUseCase`, `ExtractSnapshotUseCase`, `VisualSegmentFilter`.
+  - `engine/`, `repository/`, `cache/`: `ILosslessEngine`, `IVideoEditingRepository`, `IMediaFinalizer`, `IAnalysisCache`, `AudioDecoder`.
+- **`:engine`**:
+  - `muxing/`: `MuxingPipeline`, `ExtractorSampleCopier`, `MuxerWriter`, `MergeValidator`, `SegmentGapCalculator`, `TrackInspector`, `SampleTimeMapper`, `MediaDataSource`.
+  - `LosslessEngineImpl`, `LosslessEngineHelper`, `VisualAlgorithms`, `VisualSegmentDetectorImpl`, `AudioWaveformExtractor`, `AudioDecoderImpl`.
+- **`:core:data`**:
   - `data/`: `VideoEditingRepositoryImpl`, `AnalysisCacheImpl`, `AppPreferences` (DataStore).
-  - `AnalysisCacheImpl`: App-private, versioned binary cache for waveform and visual frame-analysis results with LRU size eviction and age-based expiry.
-  - `utils/`: `StorageUtils` for SAF tree creation and MediaStore operations.
-  - `di/`: `MediaFinalizerImpl` implementation of `IMediaFinalizer`.
+  - `utils/`: `StorageUtils`.
+  - `di/`: `MediaFinalizerImpl`, `DispatchersModule`, `RepositoryModule`.
 
 ---
 
 ## 4. Component Blueprint
 
 ### Custom Timeline Seeker (`CustomVideoSeeker`)
-- **Performance**: Uses `LruCache` waveform bitmap tile caching (2048px tiles) to eliminate per-frame canvas line rendering during scrubbing.
-- **Interactivity**: Multi-touch zoom (up to 20x), top-anchored segment edge drag handles (preventing system gesture navigation conflicts), playhead/segment edge drag gestures, auto-panning, split line preview, and anchored delete/split actions on long press. Long press resolves KEEP segments before the playhead target when the playhead overlaps a segment.
+- **Performance**: `LruCache` waveform bitmap tile caching (2048px tiles) avoids per-frame canvas line rendering during scrubbing.
+- **Interactivity**: Multi-touch zoom (up to 20x), top-anchored segment edge drag handles (avoiding system gesture conflicts), auto-panning, split-line preview, and long-press delete/split actions (resolves `KEEP` segments before playhead when overlapping).
 - **Accessibility**: Virtual view hierarchy via `ExploreByTouchHelper` (`SeekerAccessibilityHelper`).
 
-### Smart Cut Detection Engine
-- **Silence Detection**: Analyzes raw PCM amplitudes (`AudioWaveformExtractor`) to compute RMS energy levels without noise floor distortion.
-  - **Visual Detection (Beta)**: Refactored to operate on **exact frame-step logic** (`sampleIntervalFrames`, e.g. every 1st, 2nd, 5th, 10th frame) instead of millisecond intervals. Uses `MediaExtractor` frame stepping (`decodedFrameIndex % sampleIntervalFrames == 0`) with Kotlin-native perceptual hashing (pHash), normalized Sum of Absolute Differences rate (Luminance Delta/sec), and **contrast-normalized Laplacian variance** ($\frac{\text{Laplacian Variance}}{(\text{Mean Luma}/255.0)^2 + 0.05}$) with area-average box downsampling to eliminate spatial aliasing noise. Freeze frame ranges feature automatic start-timestamp backdating to frame $t_{i-1}$ to eliminate sampling lag. Includes post-input-EOS timeout protection (`MAX_EOS_TIMEOUTS`) to prevent hardware decoder drain hangs. Accuracy and performance remain experimental.
-- **Interactive Match Navigation**: Dedicated `btnPrevMatch` / `btnNextMatch` controls step the playhead sequentially across detected preview intervals on the timeline.
-- **Segment Application**: `SilenceDetectionUseCase.applyDetectionRanges()` intersects newly detected ranges with existing clip `TrimSegment` bounds to preserve prior user clip trims.
-- **Coroutine Cancellation Contract**: All low-level `MediaCodec` and `MediaExtractor` loops enforce cooperative cancellation via `coroutineContext.ensureActive()` and rethrow `CancellationException` to guarantee immediate resource release upon cancellation.
+### Smart Cut Detection
+- **Silence Detection**: Computes RMS energy from raw PCM amplitudes (`AudioWaveformExtractor`).
+- **Visual Detection (Beta)**: Frame-step sampling (`sampleIntervalFrames`, `decodedFrameIndex % sampleIntervalFrames == 0`) with Kotlin-native pHash, SAD luminance delta/sec, and contrast-normalized Laplacian variance ($\frac{\text{Laplacian Variance}}{(\text{Mean Luma}/255.0)^2 + 0.05}$) using area-average box downsampling. Freeze ranges backdate start timestamps to $t_{i-1}$. Includes post-EOS timeout protection (`MAX_EOS_TIMEOUTS`). Accuracy and performance remain experimental.
+- **Match Navigation**: `btnPrevMatchSilence` / `btnNextMatchSilence` and `btnPrevMatchVisual` / `btnNextMatchVisual` jump the playhead across detected preview ranges.
+- **Segment Application**: `SilenceDetectionUseCase.applyDetectionRanges()` intersects newly detected ranges with existing `TrimSegment` bounds to preserve prior trims.
 
-### State Management & Navigation
-- **`VideoEditingViewModel`**: Unidirectional data flow state machine emitting single-shot UI events via `Channel<VideoEditingEvent>` with undo/redo segment history stacks.
-- **Multi-Track Audio Switching**: `WaveformController` and `VideoEditingViewModel` support dynamic audio track selection (`setSelectedAudioTrack`), switching ExoPlayer track routing while reloading/caching corresponding track waveforms.
-- **Frame-by-Frame Stepping**: `PlayerManager.seekToFrame(direction)` computes drift-free discrete frame indices ($\text{round}(pos \times fps / 1000) \pm 1$) to eliminate accumulated millisecond drift across repeated single-frame steps.
-- **Keyboard Shortcuts (`ShortcutHandler`)**: Desktop/hardware keyboard controls (`SPACE` toggle play, `I`/`O` segment bounds with keyframe snapping and smart segment creation/adjustment, `S` split, `,` / `.` single-frame step, `Shift + LEFT/RIGHT` single-frame step, `LEFT`/`RIGHT` keyframe seek).
-
-### Unified launch and session lifecycle
-- `MainActivity` hosts a Compose-driven dashboard (`MainDashboardScreen`) with Android 12+ SplashScreen integration, edge-to-edge layout, quick Settings access, and a primary **Load media** hero action. File opens, share intents, and recent-session cards all navigate to `VideoEditingActivity` with the editor as the only navigation destination.
-- Dirty editing state is serialized to app-private cache storage when the editor stops. The dashboard maintains the five most recent sessions, validates source URI access before resume, and removes unavailable, discarded, or successfully exported sessions.
-- Export choices are grouped in one full-screen `ExportOptionsDialogPresenter` surface: combined or separate output, inline rotation metadata, track selection, and optional post-export move to System Trash / SAF document deletion. On completion, `ExportSuccessBottomSheetDialogFragment` presents preview cards with thumbnail, duration, and file size along with direct system share and open actions.
+### State Management & Session Lifecycle
+- **`VideoEditingViewModel`**: UDF state machine emitting one-shot events via `Channel<VideoEditingEvent>` with undo/redo stacks backed by `EditingSession`.
+- **Multi-Track Audio Switching**: `WaveformController` and `VideoEditingViewModel` switch ExoPlayer track routing and reload/cache track-specific waveforms.
+- **Frame-by-Frame Stepping**: `PlayerManager.seekToFrame(direction)` computes discrete frame indices ($\text{round}(pos \times fps / 1000) \pm 1$) to prevent millisecond drift.
+- **Keyboard Shortcuts (`ShortcutHandler`)**: `SPACE` play/pause, `I`/`O` segment bounds (keyframe-snapped), `S` split, `,` / `.` and `Shift + LEFT/RIGHT` single-frame step, `LEFT`/`RIGHT` keyframe seek.
+- **Launch & Resume**: `MainActivity` hosts Compose `MainDashboardScreen` (SplashScreen, edge-to-edge, Settings, **Load media**). Opens, shares, and recent-session cards all route to `VideoEditingActivity`. Dirty state persists on stop (up to 5 recent sessions); unavailable, discarded, or exported sessions are removed.
+- **Export Flow**: `ExportOptionsDialogPresenter` groups combined/separate output, inline rotation metadata, track selection, and optional post-export trash/deletion. `ExportSuccessBottomSheetDialogFragment` shows preview cards with direct share/open actions.
 
 ```mermaid
 flowchart TD
@@ -111,9 +104,9 @@ flowchart TD
 
 ---
 
-## 5. Storage Architecture & Media Finalization
+## 5. Storage Architecture & Caches
 
-LosslessCut writes output media directly to destination URIs without requiring full temp file copies on shared storage:
+LosslessCut writes output media directly to destination URIs without full temp copies on shared storage:
 
 ```
 [Muxer Pipeline] ──> ParcelFileDescriptor / Temp Working File
@@ -132,22 +125,18 @@ LosslessCut writes output media directly to destination URIs without requiring f
                     (Set IS_PENDING = 0)
 ```
 
-- **SAF Fallback**: If a custom directory is selected in preferences, `StorageUtils` creates the output file via `DocumentFile.fromTreeUri()`.
-- **MediaStore Lifecycle**: On Android 10+ (API 29+), output files in public MediaStore collections are marked `IS_PENDING = 1` during writing and updated to `0` upon completion.
-- **Non-MediaStore URIs**: `MediaFinalizerImpl` catches `UnsupportedOperationException` when invoking `IS_PENDING = 0` on SAF or other provider-backed URIs.
-- **Finalization Order**: The muxer is stopped and released, and the output descriptor is closed, before `IMediaFinalizer` publishes the URI. Failed exports remove their incomplete output where the provider permits it.
+- **SAF Fallback**: Custom directory preferences create output files via `DocumentFile.fromTreeUri()`.
+- **MediaStore Lifecycle**: Public collections set `IS_PENDING = 1` during writes and `0` on completion.
+- **Non-MediaStore URIs**: `MediaFinalizerImpl` catches `UnsupportedOperationException` when setting `IS_PENDING = 0` on SAF/FileProvider URIs.
 
-### Analysis cache
+### Analysis Cache (`noBackupFilesDir/analysis_cache`)
+Versioned binary payloads (see [GLOSSARY.md](../GLOSSARY.md) for file names/versions) written atomically:
+- Keys include source URI, media metadata, and analysis parameters so changed clips/configs never reuse stale data.
+- Reads refresh access time; expired entries are evicted by age, then LRU down to the configured byte cap.
+- Settings persist max size (50–1000 MiB) and retention (1–90 days); clearing never affects source media or editing sessions.
 
-Derived analysis data is separate from user media and is stored under the app's private `noBackupFilesDir/analysis_cache` directory. `IAnalysisCache` in `:core:domain` defines the platform-neutral contract; `AnalysisCacheImpl` in `:core:data` provides the Android file-backed implementation.
-
-- Waveforms and visual frame analyses use versioned binary payloads and atomic replacement on write.
-- Cache keys include the source URI, media metadata, and analysis parameters so a changed clip or configuration does not reuse stale results.
-- Reads refresh access time. Expired entries are removed by age, then least-recently-used entries are removed until the configured byte cap is met.
-- Settings persist the maximum size (50–1000 MiB) and retention age (1–90 days). Users can inspect current usage or clear all derived analysis data; clearing does not affect source media or editing sessions.
-
-### Editing session persistence
-Editing sessions are separate from source media and analysis data. `VideoEditingRepositoryImpl` stores serialized clip state and a small recency index under the app-private `noBackupFilesDir/editing_sessions`; source files remain user-owned SAF/`ContentResolver` URIs. The index is capped at five sessions and is treated as recoverable convenience state rather than a backup. A session is removed when the user discards it or an export completes, and stale entries are removed when their source URI is no longer readable. During development, the old cache-based location is intentionally not migrated.
+### Editing Session Persistence (`noBackupFilesDir/editing_sessions`)
+`VideoEditingRepositoryImpl` stores serialized clip state and a recency index (capped at 5 sessions) under app-private storage. Source files remain user-owned SAF/`ContentResolver` URIs. Sessions are removed on discard, completed export, or unreadable source URI.
 
 ---
 
@@ -183,6 +172,7 @@ sequenceDiagram
     participant Val as MergeValidator
     participant Calc as SegmentGapCalculator
     participant Muxer as MuxerWriter
+    participant Fin as IMediaFinalizer
 
     Engine->>Val: validateCompatibility(inputClips)
     Val-->>Engine: Stream & Codec Parameters Match
@@ -198,47 +188,34 @@ sequenceDiagram
 
 ## 7. Testing Architecture & Harness Setup
 
-- **Module Test Command**: `./scripts/dev-scripts/gradle-test.sh <module> <pattern>`
-- **Project Verification**: `./scripts/dev-scripts/project-verify.sh` (Runs Detekt, JVM unit tests, Lint, Kover reporting, and the domain coverage threshold sequentially to avoid generated-source races.)
-- **Konsist Architectural Tests**: `ArchitectureTest.kt` automatically enforces all 4 architectural guardrails in CI (preventing `:engine` imports in `:app`, Android/Hilt imports in `:core:domain`, `java.io.File` for shared storage, and Compose in custom views).
-- **Kover Code Coverage Target**: CI and `project-verify.sh` enforce at least 80% line coverage for `:core:domain`; reports for all modules are generated for trend tracking.
-- **Engine Instrumented Tests**: Engine tests relying on native Android codecs MUST reside in `:engine/src/androidTest` (not `:app`).
-- **FileProvider Mocking**: Instrumented tests use local storage / mocked `FileProvider` authorities (`:engine:connectedDebugAndroidTest`).
-- **TargetSdk 33+ Test Asset Staging**: TargetSdk 33+ instrumented tests requiring media assets copy files to `cacheDir` via `UiAutomation.executeShellCommand()`.
+- **Targeted tests**: `./scripts/dev-scripts/gradle-test.sh <module> <pattern>`
+- **Full verification**: `./scripts/dev-scripts/project-verify.sh` (see `CONTRIBUTING.md` for exact gates)
+- **Konsist**: `ArchitectureTest.kt` enforces 9 boundary/naming rules automatically during unit tests.
+- **Coverage**: `:core:domain:koverVerify` enforces ≥80% line coverage.
+- **Engine instrumented tests**: Place native codec tests in `:engine/src/androidTest` (`:engine:connectedDebugAndroidTest`).
+- **TargetSdk 33+ asset staging**: Copy test media to `cacheDir` via `UiAutomation.executeShellCommand()` (see `AGENTS.md` for `execvp` caveat).
 
 ---
 
 ## 8. Format Compatibility Matrix
 
-LosslessCut operates strictly at the **container & bitstream level** using Android native `MediaMuxer`:
+LosslessCut operates strictly at the **container & bitstream level** via Android `MediaMuxer`:
 
-| Category | Lossless Direct Support | Container Remuxing / Notes |
+| Category | Lossless Direct Support | Notes |
 | :--- | :--- | :--- |
-| **Output Containers** | `.mp4`, `.m4a` (audio-only) | Formats requiring transcoding (MP3, FLAC, VP9) are excluded to ensure zero loss. |
-| **Video Codecs** | **H.264 (AVC)**, **H.265 (HEVC)** | H.263, MPEG-4 Visual supported where container allows. |
+| **Output Containers** | `.mp4`, `.m4a` (audio-only) | Transcoding formats (MP3, FLAC, VP9) excluded for zero loss. |
+| **Video Codecs** | **H.264 (AVC)**, **H.265 (HEVC)** | H.263, MPEG-4 Visual where container allows. |
 | **Audio Codecs** | **AAC (LC, HE)** | AMR-NB, AMR-WB supported natively. |
-| **Input Containers** | `.mp4`, `.m4a`, `.mov`, `.mkv`* | \*Remuxable to MP4 without re-encoding if internal audio/video codecs match target limits. |
+| **Input Containers** | `.mp4`, `.m4a`, `.mov`, `.mkv`* | \*Remuxable to MP4 without re-encoding if codecs match. |
 
-Rotation metadata is configured inline on the unified lossless export surface for the current MP4/M4A output path. Generic title, artist, and creation-date tag writing is not implemented yet; see the Advanced Tags roadmap item in `README.md`.
+Rotation metadata is supported inline during export. Generic title/artist/creation-date tag editing is not implemented yet.
 
 ---
 
-## 9. Operational Risk Tiers & Verification Matrix
+## 9. Risk Tiers & Verification Scope
 
-In accordance with Agentic Engineering standards, all code modifications are classified into three operational risk tiers with mandatory verification gates:
-
-| Risk Tier | Scope & Features | Required Verification Gates |
+| Risk Tier | Scope | Required Verification |
 | :--- | :--- | :--- |
-| **Low** | UI layouts, Compose sheets, strings, formatting, docs | Focused JVM unit tests, Detekt linting (`./scripts/dev-scripts/project-verify.sh`). |
-| **Medium** | Smart Cut algorithms (Silence/Visual), `EditingSession` mutations, ViewModel logic | Module JVM tests (`SilenceCutUseCaseTest`, `SegmentDetectorTest`), cache retention tests. |
-| **High / Critical** | Native Muxing pipeline (`:engine`), SAF storage (`StorageUtils`), remuxing, MediaStore finalization | Full `./scripts/dev-scripts/project-verify.sh`, SAF file write verification, single-thread `MediaMuxer` assertion. |
-
----
-
-## 10. Context7 Documentation IDs
-
-For external AI documentation lookups:
-- `/androidx/media` (Media3 / ExoPlayer)
-- `/kotlin/kotlinx.coroutines` (Coroutines & Flows)
-- `/androidx/datastore` (Preferences DataStore)
-- `/material-components/material-components-android` (Material 3 UI)
+| **Low** | Docs, comments, formatting | Link/reference check; skip Gradle unless requested. |
+| **Medium** | UI, Smart Cut algorithms, `EditingSession`, ViewModel logic | Relevant module tests (`SilenceDetectionUseCaseTest`, `SegmentDetectorUseCaseTest`, `EditingSessionTest`, etc.) + Detekt/Lint via `project-verify.sh`. |
+| **High** | `:engine` muxing pipeline, `StorageUtils`, remuxing, MediaStore finalization | Full `./scripts/dev-scripts/project-verify.sh`, SAF write test, single-thread `MediaMuxer` check. |

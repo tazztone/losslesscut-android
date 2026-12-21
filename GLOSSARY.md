@@ -1,55 +1,32 @@
-# LosslessCut Domain Model & Glossary (`GLOSSARY.md`)
+# LosslessCut Domain Model & Glossary
 
-This document establishes the ubiquitous domain language and architectural aggregates for LosslessCut.
+Ubiquitous domain terms, interfaces, and module seams. For architecture, workflows, and storage lifecycle, see [docs/architecture.md](docs/architecture.md).
 
----
+## Core Editing Domain (`:core:domain`)
 
-## 1. Core Editing Domain Aggregates
+- **`EditingSession` (Aggregate Root)**: Manages active workspace state for one or more clips via `StateFlow<EditingSessionState>`.
+  - Key mutations: `splitSegmentAt`, `updateSegmentBounds`, `finishSegmentBoundsEdit`, `toggleSegmentDiscard`, `resetClipSegments`, `addSegment`, `applySegments`, `reorderClips`, `undo`, `redo`.
+  - Invariants: `MIN_SEGMENT_DURATION_MS = 100L`, `DEFAULT_HISTORY_LIMIT = 30`, single-clip discard guard, dirty tracking.
+  - Persistence lives in `VideoEditingRepositoryImpl` (`:core:data`), outside this aggregate.
+- **`MediaClip` & `TrimSegment`**: `MediaClip` represents an open media file (URI, duration, stream tracks, sync keyframes). `TrimSegment` is a `startMs..endMs` interval tagged `SegmentAction` (`KEEP` vs `DISCARD`).
 
-### EditingSession (Aggregate Root)
-The central domain aggregate managing an active NLE editing workspace for one or more media clips.
-- **Interface**: Exposes atomic state mutations (`splitSegment`, `updateSegmentBounds`, `toggleDiscard`, `undo`, `redo`, `save`, `restore`) and reactive state flows (`EditingSessionState`).
-- **Invariants**: Enforces minimum segment duration (100ms), single-clip discard restrictions, undo stack limits (30 states), and dirty tracking.
-- **Scope & Seam**: Placed in `:core:domain` as a pure JVM module. In-memory workspace state only; downstream export (`ExportUseCase`) and snapshot extraction (`ExtractSnapshotUseCase`) consume `EditingSessionState` snapshots.
+## Smart Cut & Analysis Entities
 
-### MediaClip & TrimSegment
-- **MediaClip**: Represents an open video or audio file with metadata (URI, duration, stream tracks, sync keyframes).
-- **TrimSegment**: A bounded timestamp interval (`startMs`..`endMs`) within a clip associated with a `SegmentAction` (`KEEP` vs `DISCARD`).
+- **`DetectionUtils.SilenceDetectionConfig`**: Parameters for silence detection (amplitude threshold, minimum silence duration, padding).
+- **`VisualDetectionConfig`**: Parameters for visual frame analysis (`sampleIntervalFrames`, pHash difference, SAD luminance delta, contrast-normalized Laplacian variance thresholds).
+- **`FrameAnalysis`**: Single-pass frame quality metrics (perceptual hash, luminance delta/sec, contrast-normalized Laplacian blur score with edge-density gating).
+- **`WaveformResult`**: Decoded PCM amplitude vector with true RMS energy and perceptual scaling; keyed per audio stream track index.
 
----
+## Engine & Storage Seams
 
-## 2. Smart Cut & Analysis Entities
+- **`MuxingPipeline` (`:engine`)**: Internal pipeline encapsulating keyframe seeking, sample copying, PTS shifting, track validation, and `MediaMuxer` lifecycle behind `ILosslessEngine`.
+- **`IAnalysisCache` / `AnalysisCacheImpl`**:
+  - Domain interface (`:core:domain`): `getWaveform(clip, trackId)` / `saveWaveform`, `getFrameAnalysis(clip, sampleIntervalFrames)` / `saveFrameAnalysis`, `getCacheUsageBytes`, `clearCache`, `updateCachePolicy`.
+  - Android implementation (`:core:data`): binary files in `noBackupFilesDir/analysis_cache` — waveforms at `_t${trackId ?: 0}_v3.bin` (`WAVEFORM_PAYLOAD_VERSION = 3`), visual frame analyses at `_${sampleIntervalFrames}f_v2.bin` (`VISUAL_PAYLOAD_VERSION = 2`) — with LRU byte cap and age expiry.
+- **`IMediaFinalizer` / `StorageUtils`**:
+  - `IMediaFinalizer`: Domain interface (`finalizeVideo(uri)`, `finalizeAudio(uri)`) decoupling `:engine` from MediaStore `IS_PENDING = 0` finalization and SAF handling.
+  - `StorageUtils` (`:core:data`): SAF `DocumentFile` tree creation and MediaStore collection operations.
 
-### SilenceCutConfig & VisualDetectionConfig
-- **SilenceCutConfig**: Parameterized value object defining silence threshold (dB), minimum silence duration (ms), and padding bounds for automated section removal.
-- **VisualDetectionConfig**: Configuration object driving frame analysis: frame sampling step (`sampleIntervalFrames`), pHash difference threshold, SAD luminance delta, and contrast-normalized Laplacian variance threshold.
+## UI Geometry (`:app/customviews`)
 
-### FrameAnalysis & WaveformResult
-- **FrameAnalysis**: Single-pass computed frame quality metrics (perceptual hash, luminance delta/sec, and contrast-normalized Laplacian blur score with edge-density gating).
-- **WaveformResult**: Decoded PCM audio amplitude vector with true RMS energy and perceptual scaling for timeline waveform rendering. Supports multi-track targeting by audio stream index.
-
----
-
-## 3. Media Processing Engine
-
-### MuxingPipeline (Engine Module)
-The internal `:engine` processing pipeline hiding keyframe seeking, sample copying, PTS timestamp shifting, track validation, and `MediaMuxer` lifecycle management behind a clean internal engine seam while satisfying the `ILosslessEngine` domain interface.
-
----
-
-## 4. Storage & Cache Subsystems
-
-### IAnalysisCache & AnalysisCacheImpl
-- **IAnalysisCache**: Pure JVM domain interface defining cache read/write contracts for extractor-track-ID waveforms (`getWaveform(clip, trackId)`) and strategy-agnostic visual frame metrics (`getVisualAnalysis(clip, sampleInterval)`). Visual frame detection is currently Beta.
-- **AnalysisCacheImpl**: Android file-backed binary cache implementation in `:core:data` using versioned binary headers (`_v2.bin`), track-keyed waveform files (`_t${trackIndex}_v2.bin`), LRU byte cap eviction, and age-based retention expiry in app-private storage.
-
-### IMediaFinalizer & StorageUtils
-- **IMediaFinalizer**: Domain interface handling storage destination registration (`IS_PENDING = 0` lifecycle on Android 10+ MediaStore vs SAF DocumentFile SAF tree targets).
-- **StorageUtils**: Android helper module executing Storage Access Framework tree operations and MediaStore collection queries.
-
----
-
-## 5. UI Geometry & Rendering
-
-### Timeline geometry (CustomVideoSeeker internals)
-Timestamp-to-pixel mapping helpers inside `CustomVideoSeeker` (`:app/customviews`, View-coupled: read the View's width): timestamp↔pixel translations, zoom factor constraints (1x..20x), scroll panning offsets, and hit-testing.
+- **Timeline geometry (`CustomVideoSeeker` internals)**: View-coupled timestamp↔pixel mapping, zoom clamping (`1x..20x`), pan offsets, and hit-testing.
