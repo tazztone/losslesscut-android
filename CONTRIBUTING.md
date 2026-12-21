@@ -24,6 +24,9 @@ cd lossless-video-cut
 ./scripts/dev-scripts/adb-run-app.sh
 ```
 
+### Git Exclusions
+`.gitignore` and `app/.gitignore` are intentionally omitted because external sync deletes them. Configure global exclusions via `core.excludesfile` (e.g. `~/.gitignore_global`) or local `.git/info/exclude` for `.gradle/`, `build/`, `local.properties`, keystores, and IDE files. CI fails if `.gradle/`, `*.keystore`, `*.jks`, `keystore.properties`, `local.properties`, or `google-services.json` are tracked.
+
 ---
 
 ## Developer Scripts (`./scripts/dev-scripts/`)

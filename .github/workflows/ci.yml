@@ -28,6 +28,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Guard sensitive and build paths
+        run: |
+          ! git ls-files | grep -E '(^|/)\.gradle/|\.keystore$|\.jks$|(^|/)keystore\.properties$|(^|/)local\.properties$|(^|/)google-services\.json$'
+
       - name: Run Tests
         run: ./gradlew test koverXmlReport
 
