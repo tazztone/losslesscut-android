@@ -424,5 +424,27 @@ public class EditingSessionTest {
         val result = session.addSegment(2000L, 5000L)
         assertNull(result)
     }
+
+    @Test
+    public fun undoBackToBaselineResetsDirtyFlagAndRedoRestoresIt() {
+        val session = EditingSession()
+        val clip = createTestClip(durationMs = 10000L)
+        session.setClips(listOf(clip))
+        assertFalse(session.currentSnapshot.isDirty)
+
+        session.splitSegmentAt(4000L)
+        assertTrue(session.currentSnapshot.isDirty)
+
+        assertTrue(session.undo())
+        assertFalse(session.currentSnapshot.isDirty)
+
+        assertTrue(session.redo())
+        assertTrue(session.currentSnapshot.isDirty)
+
+        session.clearDirty()
+        assertFalse(session.currentSnapshot.isDirty)
+        assertTrue(session.undo())
+        assertTrue(session.currentSnapshot.isDirty)
+    }
 }
 

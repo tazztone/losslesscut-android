@@ -60,7 +60,11 @@ class VisualSegmentDetectorImpl @Inject constructor(
             }
 
             val format = extractor.getTrackFormat(trackIndex)
-            val durationUs = format.getLong(MediaFormat.KEY_DURATION)
+            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                runCatching { format.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(0L)
+            } else {
+                0L
+            }
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return@withContext emptyList()
             val frameCount = readFrameCount(uri)
 
@@ -111,7 +115,7 @@ class VisualSegmentDetectorImpl @Inject constructor(
         } finally {
             try {
                 retriever.release()
-            } catch (e: IllegalStateException) {
+            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
                 Log.w(TAG, "Could not release metadata retriever", e)
             }
         }
@@ -231,12 +235,14 @@ class VisualSegmentDetectorImpl @Inject constructor(
             val blurVariance = VisualAlgorithms.calculateBlurVariance(outputBuffer, outputFormat, ctx.info)
             val currentHash = VisualAlgorithms.calculatePHash(smallY)
 
-            val sceneDistance = if (ctx.previousHash != null) {
-                java.lang.Long.bitCount(currentHash xor ctx.previousHash!!)
+            val prevHash = ctx.previousHash
+            val sceneDistance = if (prevHash != null) {
+                java.lang.Long.bitCount(currentHash xor prevHash)
             } else null
 
-            val freezeDiff = if (ctx.previousSmallY != null) {
-                val rawSad = VisualAlgorithms.calculateSAD(smallY, ctx.previousSmallY!!)
+            val prevSmallY = ctx.previousSmallY
+            val freezeDiff = if (prevSmallY != null) {
+                val rawSad = VisualAlgorithms.calculateSAD(smallY, prevSmallY)
                 val currentUs = ctx.info.presentationTimeUs
                 val actualIntervalMs = if (ctx.lastProcessedUs > 0) {
                     (currentUs - ctx.lastProcessedUs) / US_PER_MS

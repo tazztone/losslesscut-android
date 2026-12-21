@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,10 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tazztone.losslesscut.R
-import com.tazztone.losslesscut.ui.compose.theme.CyanAccent
 import com.tazztone.losslesscut.ui.compose.theme.GreenAccent
-import com.tazztone.losslesscut.ui.compose.theme.OnSurfaceVariant
-import com.tazztone.losslesscut.ui.compose.theme.SurfaceVariant
 
 @Composable
 fun ExportSuccessScreen(
@@ -79,7 +77,7 @@ fun ExportSuccessScreen(
                 .width(36.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(OnSurfaceVariant.copy(alpha = 0.4f))
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -117,7 +115,7 @@ fun ExportSuccessScreen(
         Text(
             text = stringResource(R.string.export_complete_message, items.size),
             style = MaterialTheme.typography.bodyMedium,
-            color = OnSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
 
@@ -156,17 +154,17 @@ fun ExportSuccessScreen(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .heightIn(min = 48.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = CyanAccent,
-                contentColor = Color.Black
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ),
             shape = RoundedCornerShape(12.dp)
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_share_24),
                 contentDescription = null,
-                tint = Color.Black,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -188,7 +186,7 @@ fun ExportSuccessScreen(
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceVariant),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shape = RoundedCornerShape(12.dp)
         ) {
             Icon(
@@ -213,7 +211,7 @@ fun ExportSuccessScreen(
         ) {
             Text(
                 text = stringResource(R.string.continue_editing),
-                color = OnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp
             )
         }
@@ -232,8 +230,8 @@ private fun SingleMediaPreviewCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(SurfaceVariant)
-            .border(1.dp, OnSurfaceVariant.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
         Row(
@@ -261,7 +259,7 @@ private fun SingleMediaPreviewCard(
                             if (isAudioOnly) R.drawable.ic_audio_24 else R.drawable.ic_export_24
                         ),
                         contentDescription = null,
-                        tint = CyanAccent,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -285,7 +283,7 @@ private fun SingleMediaPreviewCard(
                     Text(
                         text = details,
                         style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -302,14 +300,14 @@ private fun SingleMediaPreviewCard(
                 onClick = { onOpenMedia(item.uri) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp),
+                    .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    OnSurfaceVariant.copy(alpha = 0.25f)
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
                 )
             ) {
                 Icon(
@@ -345,8 +343,8 @@ private fun MultipleMediaItemsList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceVariant)
-                    .border(1.dp, OnSurfaceVariant.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -371,7 +369,7 @@ private fun MultipleMediaItemsList(
                                 if (isAudioOnly) R.drawable.ic_audio_24 else R.drawable.ic_export_24
                             ),
                             contentDescription = null,
-                            tint = CyanAccent,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -394,34 +392,28 @@ private fun MultipleMediaItemsList(
                         Text(
                             text = details,
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
                 // Quick Play Button
-                IconButton(
-                    onClick = { onOpenMedia(item.uri) },
-                    modifier = Modifier.size(36.dp)
-                ) {
+                IconButton(onClick = { onOpenMedia(item.uri) }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_play_24),
                         contentDescription = stringResource(R.string.open_media),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
                 // Quick Share Button
-                IconButton(
-                    onClick = { onShareSingle(item.uri) },
-                    modifier = Modifier.size(36.dp)
-                ) {
+                IconButton(onClick = { onShareSingle(item.uri) }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_share_24),
                         contentDescription = stringResource(R.string.share_media),
-                        tint = CyanAccent,
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

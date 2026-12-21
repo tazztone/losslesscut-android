@@ -30,8 +30,10 @@ import com.tazztone.losslesscut.ui.compose.dashboard.MainDashboardScreen
 import com.tazztone.losslesscut.ui.compose.settings.SettingsBottomSheetDialogFragment
 import com.tazztone.losslesscut.ui.compose.theme.LosslessCutTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @OptIn(UnstableApi::class)
@@ -44,15 +46,18 @@ class MainActivity : BaseActivity() {
     private var recentSessions by mutableStateOf<List<SessionSummary>>(emptyList())
     private val snackbarHostState = SnackbarHostState()
     private var pendingDeleteJob: Job? = null
+    private var pendingDeleteSessionId: String? = null
 
     private val selectMediaLauncher =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-            val validUris = uris.filter(::isValidUri)
-            if (validUris.isNotEmpty()) {
-                Log.d("MediaSelection", "Selected ${validUris.size} media item(s)")
-                navigateToEditingScreen(validUris)
-            } else {
-                Log.e("MediaSelectionError", "No media selected")
+            lifecycleScope.launch {
+                val validUris = withContext(Dispatchers.IO) { uris.filter(::isValidUri) }
+                if (validUris.isNotEmpty()) {
+                    Log.d("MediaSelection", "Selected ${validUris.size} media item(s)")
+                    navigateToEditingScreen(validUris)
+                } else {
+                    Log.e("MediaSelectionError", "No media selected")
+                }
             }
         }
 
@@ -103,10 +108,14 @@ class MainActivity : BaseActivity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
             }
-            val validUris = uris?.filter { isValidUri(it) }
-            if (!validUris.isNullOrEmpty()) {
-                Log.d("IncomingIntent", "Received ${validUris.size} valid media item(s)")
-                navigateToEditingScreen(validUris)
+            if (!uris.isNullOrEmpty()) {
+                lifecycleScope.launch {
+                    val validUris = withContext(Dispatchers.IO) { uris.filter { isValidUri(it) } }
+                    if (validUris.isNotEmpty()) {
+                        Log.d("IncomingIntent", "Received ${validUris.size} valid media item(s)")
+                        navigateToEditingScreen(validUris)
+                    }
+                }
             }
         } else if (Intent.ACTION_SEND == action || Intent.ACTION_VIEW == action) {
             val uri = if (Intent.ACTION_SEND == action) {
@@ -120,9 +129,14 @@ class MainActivity : BaseActivity() {
                 intent.data
             }
 
-            if (isValidUri(uri)) {
-                Log.d("IncomingIntent", "Received media URI from ${uri?.authority}")
-                navigateToEditingScreen(listOf(uri!!))
+            if (uri != null) {
+                lifecycleScope.launch {
+                    val valid = withContext(Dispatchers.IO) { isValidUri(uri) }
+                    if (valid) {
+                        Log.d("IncomingIntent", "Received media URI from ${uri.authority}")
+                        navigateToEditingScreen(listOf(uri))
+                    }
+                }
             }
         }
     }
@@ -218,33 +232,58 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    private fun resolvedSessionId(session: SessionSummary): String {
+        return session.sessionId.ifEmpty { HashUtils.sha256(session.uri) }
+    }
+
     private fun resumeSession(session: SessionSummary) {
         val uri = Uri.parse(session.uri)
-        val sessionId = session.sessionId.ifEmpty { HashUtils.sha256(session.uri) }
-        if (isValidUri(uri)) {
-            persistReadPermission(uri)
+        val sessionId = resolvedSessionId(session)
+        lifecycleScope.launch {
+            val valid = withContext(Dispatchers.IO) { isValidUri(uri) }
+            if (valid) {
+                persistReadPermission(uri)
+            }
+            navigateToEditingScreen(listOf(uri), resumeSession = true, sessionId = sessionId)
         }
-        navigateToEditingScreen(listOf(uri), resumeSession = true, sessionId = sessionId)
     }
 
     private fun removeSession(session: SessionSummary) {
-        // Optimistically remove from state and offer undo via Snackbar
-        val previousList = recentSessions
-        recentSessions = recentSessions.filterNot { it.uri == session.uri }
-
+        val targetId = resolvedSessionId(session)
+        // Flush any previously pending deletion so rapid double-deletes never resurrect earlier entries
+        val priorPendingId = pendingDeleteSessionId
         pendingDeleteJob?.cancel()
+        pendingDeleteJob = null
+        pendingDeleteSessionId = null
+        if (priorPendingId != null && priorPendingId != targetId) {
+            lifecycleScope.launch {
+                sessionUseCase.deleteSession(priorPendingId)
+            }
+        }
+
+        val previousIndex = recentSessions.indexOfFirst { resolvedSessionId(it) == targetId }
+        recentSessions = recentSessions.filterNot { resolvedSessionId(it) == targetId }
+        pendingDeleteSessionId = targetId
+
         pendingDeleteJob = lifecycleScope.launch {
             val result = snackbarHostState.showSnackbar(
                 message = getString(R.string.session_removed),
                 actionLabel = getString(R.string.undo),
                 duration = SnackbarDuration.Short
             )
+            if (pendingDeleteSessionId == targetId) {
+                pendingDeleteSessionId = null
+            }
             if (result == SnackbarResult.ActionPerformed) {
-                // User pressed Undo
-                recentSessions = previousList
+                // Restore only this session at its original index
+                if (recentSessions.none { resolvedSessionId(it) == targetId }) {
+                    val restored = recentSessions.toMutableList()
+                    val insertAt = previousIndex.coerceIn(0, restored.size)
+                    restored.add(insertAt, session)
+                    recentSessions = restored
+                }
             } else {
-                // Actually delete from persistence
-                sessionUseCase.deleteSession(session.sessionId.ifEmpty { HashUtils.sha256(session.uri) })
+                sessionUseCase.deleteSession(targetId)
                 loadRecentSessions()
             }
         }

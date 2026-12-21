@@ -17,6 +17,14 @@ fun getAccentColor(name: String?): Color {
     }
 }
 
+fun accentContentColor(accentColor: Color): Color {
+    return if (accentColor == YellowAccent || accentColor == CyanAccent || accentColor == GreenAccent) {
+        Color.Black
+    } else {
+        Color.White
+    }
+}
+
 private val BaseDarkColorScheme = darkColorScheme(
     primary = CyanAccent,
     onPrimary = Color.Black,
@@ -24,7 +32,11 @@ private val BaseDarkColorScheme = darkColorScheme(
     onSecondary = Color.White,
     surface = DarkGray,
     onSurface = TextColor,
+    surfaceVariant = SurfaceVariant,
     onSurfaceVariant = OnSurfaceVariant,
+    surfaceContainer = CardSurface,
+    surfaceContainerHigh = BadgeSurface,
+    outlineVariant = CardBorder,
     background = DeepDark,
     onBackground = TextColor
 )
@@ -38,11 +50,7 @@ fun LosslessCutTheme(
     val colorScheme = remember(accentColor) {
         BaseDarkColorScheme.copy(
             primary = accentColor,
-            onPrimary = if (accentColor == YellowAccent || accentColor == CyanAccent || accentColor == GreenAccent) {
-                Color.Black
-            } else {
-                Color.White
-            }
+            onPrimary = accentContentColor(accentColor)
         )
     }
 

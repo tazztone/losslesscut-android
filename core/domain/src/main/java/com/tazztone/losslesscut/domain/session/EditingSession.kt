@@ -39,6 +39,7 @@ public class EditingSession(
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
     private var activeBoundsEditSegmentId: UUID? = null
+    private var cleanClipsBaseline: List<MediaClip> = emptyList()
 
     private val _state = MutableStateFlow(EditingSessionState())
     public val state: StateFlow<EditingSessionState> = _state.asStateFlow()
@@ -50,6 +51,7 @@ public class EditingSession(
         undoStack.clear()
         redoStack.clear()
         activeBoundsEditSegmentId = null
+        cleanClipsBaseline = clips
         val validIndex = if (clips.isEmpty()) 0 else selectedIndex.coerceIn(clips.indices)
         val firstSegmentId = clips.getOrNull(validIndex)?.segments?.firstOrNull()?.id
 
@@ -343,7 +345,7 @@ public class EditingSession(
             clips = snapshot.clips,
             selectedClipIndex = snapshot.selectedClipIndex,
             selectedSegmentId = snapshot.selectedSegmentId,
-            isDirty = true,
+            isDirty = snapshot.clips != cleanClipsBaseline,
             canUndo = undoStack.isNotEmpty(),
             canRedo = true
         )
@@ -361,7 +363,7 @@ public class EditingSession(
             clips = snapshot.clips,
             selectedClipIndex = snapshot.selectedClipIndex,
             selectedSegmentId = snapshot.selectedSegmentId,
-            isDirty = true,
+            isDirty = snapshot.clips != cleanClipsBaseline,
             canUndo = true,
             canRedo = redoStack.isNotEmpty()
         )
@@ -369,6 +371,7 @@ public class EditingSession(
     }
 
     public fun clearDirty() {
+        cleanClipsBaseline = _state.value.clips
         _state.value = _state.value.copy(isDirty = false)
     }
 

@@ -24,6 +24,14 @@ class ExtractorSampleCopier(
         val globalOffsetUs: Long
     )
 
+    private class CopyState(
+        val lastSampleTimeByMuxerTrack: MutableMap<Int, Long> = mutableMapOf(),
+        val trackStartUs: MutableMap<Int, Long> = mutableMapOf(),
+        val primaryTrackCache: MutableMap<Int, Boolean> = mutableMapOf(),
+        val bufferInfo: MediaCodec.BufferInfo = MediaCodec.BufferInfo(),
+        var effectiveStartUs: Long = -1L
+    )
+
     /**
      * Copies samples from [extractor] to [muxerWriter] for the specified time range.
      * @return Track index to last sample time map (relative Us).
@@ -35,9 +43,7 @@ class ExtractorSampleCopier(
         buffer: ByteBuffer,
         globalOffsetUs: Long = 0L
     ): Map<Int, Long> {
-        val lastSampleTimeByMuxerTrack = mutableMapOf<Int, Long>()
-        val trackStartUs = mutableMapOf<Int, Long>()
-        var effectiveStartUs = -1L
+        val state = CopyState()
 
         for (extractorTrackIdx in plan.trackMap.keys) {
             extractor.selectTrack(extractorTrackIdx)
@@ -53,7 +59,7 @@ class ExtractorSampleCopier(
             currentCoroutineContext().ensureActive()
             val sampleSize = extractor.readSampleData(buffer, 0)
             val sampleTime = extractor.sampleTime
-            
+
             if (sampleSize < 0 || sampleTime > endUs) {
                 hasMore = false
             } else if (sampleTime < startUs) {
@@ -66,59 +72,52 @@ class ExtractorSampleCopier(
                     time = sampleTime,
                     globalOffsetUs = globalOffsetUs
                 )
-                effectiveStartUs = processSample(
-                    params = params,
-                    currentEffectiveStartUs = effectiveStartUs,
-                    lastSampleTimeByMuxerTrack = lastSampleTimeByMuxerTrack,
-                    trackStartUs = trackStartUs
-                )
+                processSample(params, state)
                 hasMore = extractor.advance()
             }
         }
-        return lastSampleTimeByMuxerTrack
+        return state.lastSampleTimeByMuxerTrack
     }
 
     private fun processSample(
         params: SampleParams,
-        currentEffectiveStartUs: Long,
-        lastSampleTimeByMuxerTrack: MutableMap<Int, Long>,
-        trackStartUs: MutableMap<Int, Long>
-    ): Long {
-        var effectiveStartUs = currentEffectiveStartUs
+        state: CopyState
+    ) {
         val trackIdx = extractor.sampleTrackIndex
-        val muxIdx = params.plan.trackMap[trackIdx] ?: return effectiveStartUs
+        val muxIdx = params.plan.trackMap[trackIdx] ?: return
 
-        if (effectiveStartUs == -1L && isPrimaryTrack(trackIdx)) {
-            effectiveStartUs = params.time
+        if (state.effectiveStartUs == -1L && isPrimaryTrack(trackIdx, state.primaryTrackCache)) {
+            state.effectiveStartUs = params.time
         }
 
-        if (effectiveStartUs != -1L) {
-            val presUs = timeMapper.map(params.time, effectiveStartUs, params.globalOffsetUs)
-            val startUs = trackStartUs.getOrPut(muxIdx) { presUs }
+        if (state.effectiveStartUs != -1L) {
+            val presUs = timeMapper.map(params.time, state.effectiveStartUs, params.globalOffsetUs)
+            val startUs = state.trackStartUs.getOrPut(muxIdx) { presUs }
             val finalPresUs = maxOf(startUs, presUs)
-            
-            writeSample(muxIdx, params.buffer, params.size, finalPresUs)
+
+            writeSample(muxIdx, params.buffer, params.size, finalPresUs, state.bufferInfo)
 
             val relativeTime = finalPresUs - params.globalOffsetUs
-            val currentMax = lastSampleTimeByMuxerTrack[muxIdx] ?: 0L
-            lastSampleTimeByMuxerTrack[muxIdx] = maxOf(currentMax, relativeTime)
+            val currentMax = state.lastSampleTimeByMuxerTrack[muxIdx] ?: 0L
+            state.lastSampleTimeByMuxerTrack[muxIdx] = maxOf(currentMax, relativeTime)
         }
-        return effectiveStartUs
     }
 
-    private fun isPrimaryTrack(trackIdx: Int): Boolean {
-        val format = extractor.getTrackFormat(trackIdx)
-        val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-        return mime.startsWith("video/") || mime.startsWith("audio/")
+    private fun isPrimaryTrack(trackIdx: Int, cache: MutableMap<Int, Boolean>): Boolean {
+        return cache.getOrPut(trackIdx) {
+            val format = extractor.getTrackFormat(trackIdx)
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+            mime.startsWith("video/") || mime.startsWith("audio/")
+        }
     }
 
     private fun writeSample(
         muxerTrack: Int,
         buffer: ByteBuffer,
         sampleSize: Int,
-        presentationTimeUs: Long
+        presentationTimeUs: Long,
+        bufferInfo: MediaCodec.BufferInfo
     ) {
-        val bufferInfo = MediaCodec.BufferInfo()
         bufferInfo.presentationTimeUs = presentationTimeUs
         bufferInfo.offset = 0
         bufferInfo.size = sampleSize

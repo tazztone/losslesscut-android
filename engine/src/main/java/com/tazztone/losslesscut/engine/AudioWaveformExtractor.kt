@@ -28,10 +28,10 @@ class AudioWaveformExtractorImpl @Inject constructor(
 
         try {
             audioDecoder.decode(uri, trackId).collect { pcm ->
-                if (accumulator == null) {
+                val currentAccumulator = accumulator ?: run {
                     durationMs = pcm.durationUs / US_PER_MS
                     val bucketCount = AudioWaveformProcessor.calculateEngineBucketCount(durationMs)
-                    accumulator = AudioWaveformProcessor.RmsAccumulator(bucketCount)
+                    AudioWaveformProcessor.RmsAccumulator(bucketCount).also { accumulator = it }
                 }
                 
                 AudioWaveformProcessor.updateBucketsRms(
@@ -43,14 +43,14 @@ class AudioWaveformExtractorImpl @Inject constructor(
                         sampleRate = pcm.sampleRate,
                         channelCount = pcm.channelCount
                     ),
-                    accumulator = accumulator!!
+                    accumulator = currentAccumulator
                 )
 
                 val durationUs = pcm.durationUs
                 val progressIntervalUs = if (durationUs > 0) durationUs / 10 else progressUpdateIntervalUs
                 if (onProgress != null && pcm.timeUs - lastProgressUpdateUs > progressIntervalUs) {
                     lastProgressUpdateUs = pcm.timeUs
-                    val currentBuckets = accumulator!!.buckets
+                    val currentBuckets = currentAccumulator.buckets
                     val currentMax = currentBuckets.maxOrNull() ?: 0f
                     onProgress(WaveformResult(currentBuckets.clone(), currentMax, durationUs))
                 }
@@ -61,10 +61,8 @@ class AudioWaveformExtractorImpl @Inject constructor(
             if (finalBuckets.isEmpty()) return@withContext null
 
             val maxAmplitude = finalBuckets.maxOrNull() ?: 0f
-            // Store raw amplitudes BEFORE fillEdgeBuckets to preserve true silence at edges
-            val rawForDetection = finalBuckets.clone()
-            AudioWaveformProcessor.fillEdgeBuckets(finalBuckets)
-            WaveformResult(rawForDetection, maxAmplitude, durationMs * US_PER_MS)
+            // Preserve raw amplitudes without fillEdgeBuckets so silence edges stay accurate for detection
+            WaveformResult(finalBuckets, maxAmplitude, durationMs * US_PER_MS)
 
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

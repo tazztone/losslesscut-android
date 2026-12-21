@@ -254,4 +254,49 @@ internal class SegmentDetectorUseCaseTest {
         assertFalse(firstCompleted)
         assertTrue(secondCompleted)
     }
+
+    @Test
+    internal fun testClearCache_duringCacheOnlyRequestDoesNotThrow() = runTest(testDispatcher) {
+        val uri = "content://mock/clear-race.mp4"
+        val config = VisualDetectionConfig(
+            strategy = VisualStrategy.BLACK_FRAMES,
+            sensitivityThreshold = 0.1f,
+            sampleIntervalFrames = 5,
+            minSegmentDurationMs = 100L
+        )
+        val analyses = listOf(
+            FrameAnalysis(timeMs = 0L, meanLuma = 0.05, blurVariance = 10.0, sceneDistance = null, freezeDiff = null)
+        )
+        coEvery { visualDetector.analyze(any(), any(), any(), any()) } returns analyses
+
+        segmentDetector.detectVisual(
+            scope = this,
+            uri = uri,
+            config = config,
+            listener = object : VisualDetectionListener {
+                override fun onComplete(ranges: List<LongRange>) = Unit
+            }
+        )
+        advanceUntilIdle()
+        assertTrue(segmentDetector.hasCachedAnalysis())
+
+        var failed: Throwable? = null
+        segmentDetector.detectVisual(
+            scope = this,
+            uri = uri,
+            config = config,
+            allowDecode = false,
+            listener = object : VisualDetectionListener {
+                override fun onComplete(ranges: List<LongRange>) = Unit
+                override fun onError(error: Throwable) {
+                    failed = error
+                }
+            }
+        )
+        segmentDetector.clearCache()
+        advanceUntilIdle()
+
+        assertNull("Cache clear must not cause NPE or error callback", failed)
+        assertFalse(segmentDetector.hasCachedAnalysis())
+    }
 }

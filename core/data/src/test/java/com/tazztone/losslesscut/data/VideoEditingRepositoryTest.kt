@@ -218,4 +218,18 @@ class VideoEditingRepositoryTest {
         
         repository.createClipFromUri(uri)
     }
+
+    @Test
+    fun corruptSessionFile_isDeletedOnRestore() = runTest {
+        val sessionId = "corrupt-session"
+        val sessionsDir = File(context.noBackupFilesDir, "editing_sessions")
+        sessionsDir.mkdirs()
+        val sessionFile = File(sessionsDir, "session_$sessionId.json")
+        sessionFile.writeText("{not valid json")
+
+        val result = repository.restoreSession(sessionId)
+
+        assertNull(result)
+        assertFalse("Corrupt session file should be deleted", sessionFile.exists())
+    }
 }

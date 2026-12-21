@@ -278,4 +278,40 @@
     <string name="previous_match">Vorheriger Treffer</string>
     <string name="next_match">Nächster Treffer</string>
     <string name="select_audio_track">Tonspur auswählen</string>
+    <string name="undo_limit_desc">Maximale Anzahl an Rückgängig-/Wiederherstellen-Schritten beim Bearbeiten.</string>
+    <string name="jpg_quality_desc">Komprimierungsqualität für gespeicherte JPEG-Schnappschüsse.</string>
+    <string name="visual_frame_step_auto">Auto (Smart)</string>
+    <string name="visual_frame_step_auto_short">Auto</string>
+    <plurals name="visual_frame_step_frames">
+        <item quantity="one">%1$d Frame</item>
+        <item quantity="other">%1$d Frames</item>
+    </plurals>
+    <plurals name="cache_retention_days">
+        <item quantity="one">%1$d Tag</item>
+        <item quantity="other">%1$d Tage</item>
+    </plurals>
+    <string name="storage_path_prefix">Speicher &gt; %1$s</string>
+    <string name="accent_cyan">Cyan</string>
+    <string name="accent_purple">Lila</string>
+    <string name="accent_green">Grün</string>
+    <string name="accent_yellow">Gelb</string>
+    <string name="accent_red">Rot</string>
+    <string name="accent_orange">Orange</string>
+    <string name="preset_mib">%1$d MiB</string>
+    <string name="preset_gib">%1$d GiB</string>
+    <string name="audio_channel_mono">Mono</string>
+    <string name="audio_channel_stereo">Stereo</string>
+    <string name="audio_track_label">Spur %1$d: %2$s</string>
+    <string name="progress_percent_complete">%1$d Prozent abgeschlossen</string>
+    <string name="error_unknown">Unbekannter Fehler</string>
+    <string name="export_merging_segments">Segmente werden zusammengefügt…</string>
+    <string name="export_error_no_clips">Keine Clips zum Exportieren vorhanden.</string>
+    <string name="export_error_invalid_clip">Ausgewählter Clip-Index ist ungültig.</string>
+    <string name="export_error_no_tracks_merge">Keine Spuren zum Zusammenfügen gefunden.</string>
+    <string name="export_error_no_tracks_cut">Keine Spuren zum Schneiden gefunden.</string>
+    <string name="export_error_create_output">Ausgabedatei konnte nicht erstellt werden.</string>
+    <string name="export_error_create_segment_output">Ausgabedatei für Segment %1$d konnte nicht erstellt werden.</string>
+    <string name="export_error_segment_failed">Segment %1$d fehlgeschlagen: %2$s</string>
+    <string name="export_error_merge_failed">Zusammenfügen fehlgeschlagen: %1$s</string>
+    <string name="export_error_unknown">Export fehlgeschlagen: %1$s</string>
 </resources>

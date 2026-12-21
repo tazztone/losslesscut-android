@@ -49,7 +49,10 @@ class AppPreferences @Inject constructor(
         return sharedPrefs.getString("accent_color", "cyan") ?: "cyan"
     }
 
-    val accentColorFlow: Flow<String> = context.dataStore.data
+    private fun <T> preferenceFlow(
+        key: Preferences.Key<T>,
+        defaultValue: T
+    ): Flow<T> = context.dataStore.data
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -57,11 +60,11 @@ class AppPreferences @Inject constructor(
                 throw exception
             }
         }
-        .map { preferences ->
-            preferences[PreferencesKeys.ACCENT_COLOR] ?: "cyan"
-        }
+        .map { preferences -> preferences[key] ?: defaultValue }
 
-    val undoLimitFlow: Flow<Int> = context.dataStore.data
+    private fun nullablePreferenceFlow(
+        key: Preferences.Key<String>
+    ): Flow<String?> = context.dataStore.data
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -69,69 +72,21 @@ class AppPreferences @Inject constructor(
                 throw exception
             }
         }
-        .map { preferences ->
-            preferences[PreferencesKeys.UNDO_LIMIT] ?: 30
-        }
+        .map { preferences -> preferences[key] }
 
-    val snapshotFormatFlow: Flow<String> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.SNAPSHOT_FORMAT] ?: "JPEG"
-        }
+    val accentColorFlow: Flow<String> = preferenceFlow(PreferencesKeys.ACCENT_COLOR, "cyan")
 
-    val jpgQualityFlow: Flow<Int> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.JPG_QUALITY] ?: 95
-        }
+    val undoLimitFlow: Flow<Int> = preferenceFlow(PreferencesKeys.UNDO_LIMIT, 30)
 
-    val customOutputUriFlow: Flow<String?> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.CUSTOM_OUTPUT_URI]
-        }
+    val snapshotFormatFlow: Flow<String> = preferenceFlow(PreferencesKeys.SNAPSHOT_FORMAT, "JPEG")
 
-    val autoExtractWaveformsFlow: Flow<Boolean> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.AUTO_EXTRACT_WAVEFORMS] ?: true
-        }
+    val jpgQualityFlow: Flow<Int> = preferenceFlow(PreferencesKeys.JPG_QUALITY, 95)
 
-    val defaultVisualFrameStepFlow: Flow<Int> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.DEFAULT_VISUAL_FRAME_STEP] ?: DEFAULT_FRAME_STEP
-        }
+    val customOutputUriFlow: Flow<String?> = nullablePreferenceFlow(PreferencesKeys.CUSTOM_OUTPUT_URI)
+
+    val autoExtractWaveformsFlow: Flow<Boolean> = preferenceFlow(PreferencesKeys.AUTO_EXTRACT_WAVEFORMS, true)
+
+    val defaultVisualFrameStepFlow: Flow<Int> = preferenceFlow(PreferencesKeys.DEFAULT_VISUAL_FRAME_STEP, DEFAULT_FRAME_STEP)
 
     suspend fun setUndoLimit(limit: Int) {
         require(limit in 1..100) { "Undo limit must be between 1 and 100" }
@@ -186,53 +141,13 @@ class AppPreferences @Inject constructor(
         }
     }
 
-    val cacheCapacityMBFlow: Flow<Int> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.CACHE_CAPACITY_MB] ?: DEFAULT_CACHE_CAPACITY_MB
-        }
+    val cacheCapacityMBFlow: Flow<Int> = preferenceFlow(PreferencesKeys.CACHE_CAPACITY_MB, DEFAULT_CACHE_CAPACITY_MB)
 
-    val cacheRetentionDaysFlow: Flow<Int> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.CACHE_RETENTION_DAYS] ?: DEFAULT_CACHE_RETENTION_DAYS
-        }
+    val cacheRetentionDaysFlow: Flow<Int> = preferenceFlow(PreferencesKeys.CACHE_RETENTION_DAYS, DEFAULT_CACHE_RETENTION_DAYS)
 
-    val languageFlow: Flow<String> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.LANGUAGE] ?: "system"
-        }
+    val languageFlow: Flow<String> = preferenceFlow(PreferencesKeys.LANGUAGE, "system")
 
-    val deleteOriginalAfterExportFlow: Flow<Boolean> = context.dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.DELETE_ORIGINAL_AFTER_EXPORT] ?: false
-        }
+    val deleteOriginalAfterExportFlow: Flow<Boolean> = preferenceFlow(PreferencesKeys.DELETE_ORIGINAL_AFTER_EXPORT, false)
 
     suspend fun setDeleteOriginalAfterExport(enabled: Boolean) {
         context.dataStore.edit { preferences ->
@@ -241,6 +156,7 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setLanguage(language: String) {
+        require(language in SUPPORTED_LANGUAGES) { "Unsupported language: $language" }
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.LANGUAGE] = language
         }
@@ -275,6 +191,7 @@ class AppPreferences @Inject constructor(
 
     companion object {
         private const val BYTES_PER_MIB = 1024L * 1024L
+        val SUPPORTED_LANGUAGES: Set<String> = setOf("system", "en", "de")
         const val AUTO_FRAME_STEP = 0
         const val DEFAULT_FRAME_STEP = 5
         const val MIN_FRAME_STEP = 1

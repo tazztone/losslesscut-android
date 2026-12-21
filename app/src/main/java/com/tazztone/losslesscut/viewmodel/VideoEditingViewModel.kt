@@ -56,6 +56,7 @@ class VideoEditingViewModel @Inject constructor(
     val isDirty: StateFlow<Boolean> = _isDirty.asStateFlow()
 
     fun clearDirty() {
+        editingSession.clearDirty()
         _isDirty.value = false
     }
 
@@ -181,7 +182,10 @@ class VideoEditingViewModel @Inject constructor(
                         },
                         onFailure = { e ->
                             _uiState.value = VideoEditingUiState.Error(
-                                UiText.StringResource(R.string.error_load_video, e.message ?: "Unknown error")
+                                UiText.StringResource(
+                                    R.string.error_load_video,
+                                    e.message ?: UiText.StringResource(R.string.error_unknown)
+                                )
                             )
                         }
                     )
@@ -189,7 +193,10 @@ class VideoEditingViewModel @Inject constructor(
                     throw e
                 } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                     _uiState.value = VideoEditingUiState.Error(
-                        UiText.StringResource(R.string.error_load_video, e.message ?: "Unknown error")
+                        UiText.StringResource(
+                            R.string.error_load_video,
+                            e.message ?: UiText.StringResource(R.string.error_unknown)
+                        )
                     )
                 }
             }
@@ -245,15 +252,16 @@ class VideoEditingViewModel @Inject constructor(
                     }
                 },
                 onFailure = { e ->
-                    _uiEvents.send(VideoEditingEvent.ShowToast(
-                        UiText.StringResource(R.string.error_load_video, e.message ?: "Unknown error")
-                    ))
+                    _uiEvents.send(
+                        VideoEditingEvent.ShowToast(
+                            UiText.StringResource(
+                                R.string.error_load_video,
+                                e.message ?: UiText.StringResource(R.string.error_unknown)
+                            )
+                        )
+                    )
                 }
             )
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                // Handled by scope
-            }
         }
     }
 
@@ -508,10 +516,15 @@ class VideoEditingViewModel @Inject constructor(
     fun undo() {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                val previousClipId = currentClips.getOrNull(selectedClipIndex)?.id
                 if (editingSession.undo()) {
-                    markDirty()
-                    updateStateInternal()
-                    loadClipDataInternal(selectedClipIndex)
+                    syncDirtyAfterHistoryChange()
+                    val newClipId = currentClips.getOrNull(selectedClipIndex)?.id
+                    if (newClipId != previousClipId) {
+                        loadClipDataInternal(selectedClipIndex)
+                    } else {
+                        updateStateInternal()
+                    }
                 }
             }
         }
@@ -520,12 +533,27 @@ class VideoEditingViewModel @Inject constructor(
     fun redo() {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                val previousClipId = currentClips.getOrNull(selectedClipIndex)?.id
                 if (editingSession.redo()) {
-                    markDirty()
-                    updateStateInternal()
-                    loadClipDataInternal(selectedClipIndex)
+                    syncDirtyAfterHistoryChange()
+                    val newClipId = currentClips.getOrNull(selectedClipIndex)?.id
+                    if (newClipId != previousClipId) {
+                        loadClipDataInternal(selectedClipIndex)
+                    } else {
+                        updateStateInternal()
+                    }
                 }
             }
+        }
+    }
+
+    private fun syncDirtyAfterHistoryChange() {
+        if (editingSession.currentSnapshot.isDirty) {
+            markDirty()
+        } else {
+            sessionSaveJob?.cancel()
+            sessionSaveJob = null
+            _isDirty.value = false
         }
     }
 
@@ -598,9 +626,14 @@ class VideoEditingViewModel @Inject constructor(
     }
 
     fun setSelectedAudioTrack(index: Int) {
-        val clip = currentClips.getOrNull(selectedClipIndex) ?: return
-        val audioTrack = clip.availableTracks.filter { it.isAudio }.getOrNull(index) ?: return
-        waveformController.extractWaveform(viewModelScope, clip, audioTrack.id)
+        viewModelScope.launch(ioDispatcher) {
+            val (clip, audioTrack) = stateMutex.withLock {
+                val current = currentClips.getOrNull(selectedClipIndex) ?: return@withLock null
+                val track = current.availableTracks.filter { it.isAudio }.getOrNull(index) ?: return@withLock null
+                current to track
+            } ?: return@launch
+            waveformController.extractWaveform(viewModelScope, clip, audioTrack.id)
+        }
     }
 
     private fun selectedAudioTrackOrdinal(clip: MediaClip?): Int {
@@ -658,13 +691,12 @@ class VideoEditingViewModel @Inject constructor(
         allowDecode: Boolean
     ) {
         val requestId = visualRequestGeneration.incrementAndGet()
-        val targetClipId = currentClips.getOrNull(selectedClipIndex)?.id
-        visualRequestClipId = targetClipId
         viewModelScope.launch(ioDispatcher) {
             val clip = stateMutex.withLock {
-                currentClips.getOrNull(selectedClipIndex)?.takeIf {
-                    it.id == targetClipId && visualRequestGeneration.get() == requestId
-                }
+                if (visualRequestGeneration.get() != requestId) return@withLock null
+                val selected = currentClips.getOrNull(selectedClipIndex) ?: return@withLock null
+                visualRequestClipId = selected.id
+                selected
             } ?: return@launch
             if (reportProgress) {
                 _detectionPreviewRanges.value = emptyList()
@@ -719,17 +751,20 @@ class VideoEditingViewModel @Inject constructor(
 
     private fun publishVisualError(requestId: Long, clipId: UUID) {
         viewModelScope.launch {
-            stateMutex.withLock {
-                if (!isCurrentVisualRequest(requestId, clipId)) return@launch
+            val shouldNotify = stateMutex.withLock {
+                if (!isCurrentVisualRequest(requestId, clipId)) return@withLock false
                 _detectionPreviewRanges.value = emptyList()
                 _visualDetectionProgress.value = null
                 updateStateInternal()
+                true
             }
-            _uiEvents.send(
-                VideoEditingEvent.ShowToast(
-                    UiText.StringResource(R.string.error_visual_detection_failed)
+            if (shouldNotify) {
+                _uiEvents.send(
+                    VideoEditingEvent.ShowToast(
+                        UiText.StringResource(R.string.error_visual_detection_failed)
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -809,50 +844,50 @@ class VideoEditingViewModel @Inject constructor(
                 }
 
                 exportController.exportSegments(clips, clipIndex, settings).collect { result ->
-                    when (result) {
-                        is ExportUseCase.Result.Progress -> {
-                            _uiState.value = VideoEditingUiState.Loading(
-                                result.percentage,
-                                UiText.DynamicString(result.message)
-                            )
-                        }
-                        is ExportUseCase.Result.Success -> {
-                            _uiEvents.send(
-                                VideoEditingEvent.ShowToast(
-                                    UiText.StringResource(
-                                        R.string.export_success,
-                                        result.count
-                                    )
-                                )
-                            )
-                            _uiEvents.send(
-                                VideoEditingEvent.ExportComplete(
-                                    success = true,
-                                    count = result.count,
-                                    outputUris = result.outputUris,
-                                    isAudioOnly = !settings.keepVideo,
-                                    deleteOriginalAfterExport = result.deleteOriginalAfterExport,
-                                    sourceUris = result.sourceUris
-                                )
-                            )
-                            _isDirty.value = false
-                            if (editingSessionId.isNotEmpty()) {
-                                useCases.sessionUseCase.deleteSession(editingSessionId)
-                            }
-                            stateMutex.withLock { updateStateInternal() }
-                        }
-                        is ExportUseCase.Result.Failure -> {
-                            _uiEvents.send(VideoEditingEvent.ShowToast(UiText.DynamicString(result.error)))
-                            _uiEvents.send(VideoEditingEvent.ExportComplete(false))
-                            stateMutex.withLock { updateStateInternal() }
-                        }
-                    }
+                    handleExportResult(result, settings)
                 }
             } finally {
                 isExporting.set(false)
                 if (currentCoroutineContext().isActive) {
                     stateMutex.withLock { updateStateInternal() }
                 }
+            }
+        }
+    }
+
+    private suspend fun handleExportResult(result: ExportUseCase.Result, settings: ExportSettings) {
+        when (result) {
+            is ExportUseCase.Result.Progress -> {
+                _uiState.value = VideoEditingUiState.Loading(
+                    result.percentage,
+                    result.messageKey.toUiText(result.message)
+                )
+            }
+            is ExportUseCase.Result.Success -> {
+                _uiEvents.send(
+                    VideoEditingEvent.ShowToast(UiText.StringResource(R.string.export_success, result.count))
+                )
+                _uiEvents.send(
+                    VideoEditingEvent.ExportComplete(
+                        success = true,
+                        count = result.count,
+                        outputUris = result.outputUris,
+                        isAudioOnly = !settings.keepVideo,
+                        deleteOriginalAfterExport = result.deleteOriginalAfterExport,
+                        sourceUris = result.sourceUris
+                    )
+                )
+                editingSession.clearDirty()
+                _isDirty.value = false
+                if (editingSessionId.isNotEmpty()) {
+                    useCases.sessionUseCase.deleteSession(editingSessionId)
+                }
+                stateMutex.withLock { updateStateInternal() }
+            }
+            is ExportUseCase.Result.Failure -> {
+                _uiEvents.send(VideoEditingEvent.ShowToast(result.messageKey.toUiText(result.error)))
+                _uiEvents.send(VideoEditingEvent.ExportComplete(false))
+                stateMutex.withLock { updateStateInternal() }
             }
         }
     }
@@ -917,6 +952,7 @@ class VideoEditingViewModel @Inject constructor(
             .onSuccess {
                 stateMutex.withLock {
                     if (editingSessionId == sessionId && currentClips == clips) {
+                        editingSession.clearDirty()
                         _isDirty.value = false
                     }
                 }
@@ -924,7 +960,10 @@ class VideoEditingViewModel @Inject constructor(
             .onFailure { error ->
                 _uiEvents.send(
                     VideoEditingEvent.ShowToast(
-                        UiText.StringResource(R.string.session_save_failed, error.message ?: "Unknown error")
+                        UiText.StringResource(
+                            R.string.session_save_failed,
+                            error.message ?: UiText.StringResource(R.string.error_unknown)
+                        )
                     )
                 )
             }

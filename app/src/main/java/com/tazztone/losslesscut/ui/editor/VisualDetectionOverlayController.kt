@@ -315,13 +315,13 @@ class VisualDetectionOverlayController(
         btnBlurQuality.isEnabled = !isAnalyzing
         btnToggleMode.isEnabled = !isAnalyzing
 
-        if (isAnalyzing) {
+        if (progress != null) {
             layoutProgress.visibility = View.VISIBLE
             btnDetectAction.text = context.getString(R.string.cancel)
             btnDetectAction.isEnabled = true
             if (analysisStartTimeMs == 0L) analysisStartTimeMs = System.currentTimeMillis()
             
-            val (current, total) = progress!!
+            val (current, total) = progress
             if (total > 0) {
                 progressIndicator.isIndeterminate = false
                 progressIndicator.progress = (current * 100 / total).coerceIn(0, 100)

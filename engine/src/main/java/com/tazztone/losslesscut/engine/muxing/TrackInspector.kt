@@ -182,14 +182,14 @@ class TrackInspector @Inject constructor() {
     }
 
     private fun cleanVideoFormat(original: MediaFormat): MediaFormat {
-        val mime = original.getString(MediaFormat.KEY_MIME)!!
+        val mime = requireNotNull(original.getString(MediaFormat.KEY_MIME)) { "Video track missing MIME type" }
         val width = getFormatInt(original, MediaFormat.KEY_WIDTH)
         val height = getFormatInt(original, MediaFormat.KEY_HEIGHT)
         return MediaFormat.createVideoFormat(mime, width, height)
     }
 
     private fun cleanAudioFormat(original: MediaFormat): MediaFormat {
-        val mime = original.getString(MediaFormat.KEY_MIME)!!
+        val mime = requireNotNull(original.getString(MediaFormat.KEY_MIME)) { "Audio track missing MIME type" }
         val sampleRate = getFormatInt(original, MediaFormat.KEY_SAMPLE_RATE)
         val channelCount = getFormatInt(original, MediaFormat.KEY_CHANNEL_COUNT)
         return MediaFormat.createAudioFormat(mime, sampleRate, channelCount)

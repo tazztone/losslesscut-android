@@ -67,6 +67,8 @@ class LosslessEngineImpl @Inject constructor(
                 retriever.release()
             } catch (e: IOException) {
                 Log.w(TAG, "Failed to release retriever", e)
+            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+                Log.w(TAG, "Failed to release retriever", e)
             }
             extractor.release()
         }
@@ -139,6 +141,8 @@ class LosslessEngineImpl @Inject constructor(
             try {
                 retriever.release()
             } catch (e: IOException) {
+                Log.w(TAG, "Failed to release retriever", e)
+            } catch (e: RuntimeException) {
                 Log.w(TAG, "Failed to release retriever", e)
             }
         }

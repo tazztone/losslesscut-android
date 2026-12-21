@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +64,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tazztone.losslesscut.R
-import com.tazztone.losslesscut.ui.compose.theme.CyanAccent
 import com.tazztone.losslesscut.ui.compose.theme.DarkGray
 import com.tazztone.losslesscut.ui.compose.theme.DeepDark
 import com.tazztone.losslesscut.ui.compose.theme.GreenAccent
@@ -162,13 +162,16 @@ private fun PortraitLayout(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val progressDescription = stringResource(R.string.progress_percent_complete, progress)
+
         // App / Processing Tag
         Text(
             text = stringResource(R.string.app_name).uppercase(),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 3.sp,
-            color = CyanAccent.copy(alpha = 0.8f)
+            color = primaryColor.copy(alpha = 0.8f)
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -192,7 +195,7 @@ private fun PortraitLayout(
                 letterSpacing = (-1).sp,
                 modifier = Modifier.semantics {
                     liveRegion = LiveRegionMode.Polite
-                    contentDescription = "$progress percent complete"
+                    contentDescription = progressDescription
                 }
             )
 
@@ -257,12 +260,15 @@ private fun LandscapeLayout(
             horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.Center
         ) {
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val progressDescription = stringResource(R.string.progress_percent_complete, progress)
+
             Text(
                 text = stringResource(R.string.app_name).uppercase(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
-                color = CyanAccent.copy(alpha = 0.8f)
+                color = primaryColor.copy(alpha = 0.8f)
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -276,7 +282,7 @@ private fun LandscapeLayout(
                     letterSpacing = (-1).sp,
                     modifier = Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "$progress percent complete"
+                        contentDescription = progressDescription
                     }
                 )
 
@@ -306,6 +312,7 @@ private fun NeonProgressBar(
     progressFraction: Float,
     modifier: Modifier = Modifier
 ) {
+    val primaryColor = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
@@ -318,7 +325,7 @@ private fun NeonProgressBar(
                 .clip(RoundedCornerShape(4.dp))
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(CyanAccent, PurpleAccent, GreenAccent)
+                        colors = listOf(primaryColor, PurpleAccent, GreenAccent)
                     )
                 )
         )
@@ -409,6 +416,8 @@ fun LaserWaveformAnimation(
         label = "sparkCycle"
     )
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+
     Canvas(modifier = modifier) {
         val width = size.width
         val height = size.height
@@ -421,7 +430,7 @@ fun LaserWaveformAnimation(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    CyanAccent.copy(alpha = 0.25f * ambientPulse),
+                    primaryColor.copy(alpha = 0.25f * ambientPulse),
                     PurpleAccent.copy(alpha = 0.10f * ambientPulse),
                     Color.Transparent
                 ),
@@ -448,8 +457,8 @@ fun LaserWaveformAnimation(
         val waveformGradient = Brush.verticalGradient(
             colors = listOf(
                 PurpleAccent.copy(alpha = 0.9f),
-                CyanAccent,
-                CyanAccent,
+                primaryColor,
+                primaryColor,
                 PurpleAccent.copy(alpha = 0.9f)
             ),
             startY = centerY - height * 0.45f,
@@ -476,7 +485,7 @@ fun LaserWaveformAnimation(
             drawRoundRect(
                 brush = if (laserProximity > 0.4f) {
                     Brush.verticalGradient(
-                        colors = listOf(Color.White, CyanAccent, CyanAccent, Color.White),
+                        colors = listOf(Color.White, primaryColor, primaryColor, Color.White),
                         startY = centerY - boostedAmplitude,
                         endY = centerY + boostedAmplitude
                     )
@@ -503,7 +512,7 @@ fun LaserWaveformAnimation(
 
             drawPath(
                 path = diamondPath,
-                color = if (kotlin.math.abs(kx - laserX) < 16.dp.toPx()) Color.White else CyanAccent.copy(alpha = 0.7f)
+                color = if (kotlin.math.abs(kx - laserX) < 16.dp.toPx()) Color.White else primaryColor.copy(alpha = 0.7f)
             )
             drawPath(
                 path = diamondPath,
@@ -515,7 +524,7 @@ fun LaserWaveformAnimation(
         // 5. Electric Cutting Laser Beam
         // Soft outer neon glow
         drawLine(
-            color = CyanAccent.copy(alpha = 0.25f),
+            color = primaryColor.copy(alpha = 0.25f),
             start = Offset(laserX, 0f),
             end = Offset(laserX, height),
             strokeWidth = 10.dp.toPx(),
@@ -524,7 +533,7 @@ fun LaserWaveformAnimation(
 
         // Mid-intensity glow
         drawLine(
-            color = CyanAccent.copy(alpha = 0.75f),
+            color = primaryColor.copy(alpha = 0.75f),
             start = Offset(laserX, 0f),
             end = Offset(laserX, height),
             strokeWidth = 3.5.dp.toPx(),
@@ -557,7 +566,8 @@ fun LaserWaveformAnimation(
             originX = laserX,
             originY = centerY,
             sparkCycle = sparkCycle,
-            maxRadius = 36.dp.toPx()
+            maxRadius = 36.dp.toPx(),
+            accentColor = primaryColor
         )
     }
 }
@@ -566,7 +576,8 @@ private fun DrawScope.drawLaserSparks(
     originX: Float,
     originY: Float,
     sparkCycle: Float,
-    maxRadius: Float
+    maxRadius: Float,
+    accentColor: Color
 ) {
     val sparkCount = 14
     for (s in 0 until sparkCount) {
@@ -581,7 +592,7 @@ private fun DrawScope.drawLaserSparks(
         val sparkRadius = (2.2.dp.toPx() * (1f - phaseOffset * 0.5f)).coerceAtLeast(0.8f)
 
         drawCircle(
-            color = if (s % 2 == 0) Color.White.copy(alpha = alpha) else CyanAccent.copy(alpha = alpha),
+            color = if (s % 2 == 0) Color.White.copy(alpha = alpha) else accentColor.copy(alpha = alpha),
             radius = sparkRadius,
             center = Offset(px, py)
         )

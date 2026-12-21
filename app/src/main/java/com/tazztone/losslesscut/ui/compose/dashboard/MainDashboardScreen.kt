@@ -1,10 +1,6 @@
 package com.tazztone.losslesscut.ui.compose.dashboard
 
 import android.text.format.DateUtils
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +57,15 @@ import androidx.compose.ui.unit.sp
 import com.tazztone.losslesscut.BuildConfig
 import com.tazztone.losslesscut.R
 import com.tazztone.losslesscut.domain.model.SessionSummary
+import com.tazztone.losslesscut.ui.compose.theme.BadgeBorder
+import com.tazztone.losslesscut.ui.compose.theme.BadgeSurface
+import com.tazztone.losslesscut.ui.compose.theme.CardBorder
+import com.tazztone.losslesscut.ui.compose.theme.CardSurface
+import com.tazztone.losslesscut.ui.compose.theme.DashboardBgBottom
+import com.tazztone.losslesscut.ui.compose.theme.DashboardBgMid
+import com.tazztone.losslesscut.ui.compose.theme.DashboardBgTop
+import com.tazztone.losslesscut.ui.compose.theme.SubtleCardBorder
+import com.tazztone.losslesscut.ui.compose.theme.SubtleCardSurface
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,9 +81,9 @@ fun MainDashboardScreen(
 ) {
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF10141E),
-            Color(0xFF090B10),
-            Color(0xFF050608)
+            DashboardBgTop,
+            DashboardBgMid,
+            DashboardBgBottom
         )
     )
 
@@ -104,8 +109,8 @@ fun MainDashboardScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF181E2C),
-                            border = BorderStroke(1.dp, Color(0xFF263045))
+                            color = BadgeSurface,
+                            border = BorderStroke(1.dp, BadgeBorder)
                         ) {
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME}",
@@ -119,24 +124,14 @@ fun MainDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = onOpenAbout,
-                        modifier = Modifier.semantics {
-                            contentDescription = "About LosslessCut"
-                        }
-                    ) {
+                    IconButton(onClick = onOpenAbout) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_info_24),
                             contentDescription = stringResource(R.string.about_title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.semantics {
-                            contentDescription = "Settings"
-                        }
-                    ) {
+                    IconButton(onClick = onOpenSettings) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_settings_24),
                             contentDescription = stringResource(R.string.settings),
@@ -196,6 +191,12 @@ fun MainDashboardScreen(
                                 onRemoveSession = onRemoveSession,
                                 modifier = Modifier.weight(1f)
                             )
+                        } else {
+                            RecentSessionsEmptyState(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(vertical = 16.dp)
+                            )
                         }
                     }
                 }
@@ -223,7 +224,7 @@ fun MainDashboardScreen(
 
                         items(
                             items = recentSessions,
-                            key = { it.uri }
+                            key = { it.sessionId.ifEmpty { it.uri } }
                         ) { session ->
                             RecentSessionItem(
                                 session = session,
@@ -248,12 +249,12 @@ private fun HeroActionCard(
     modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val cardBackground = Color(0xFF131722).copy(alpha = 0.9f)
+    val cardBackground = CardSurface.copy(alpha = 0.9f)
     val borderBrush = Brush.linearGradient(
         colors = listOf(
             primaryColor.copy(alpha = 0.4f),
             primaryColor.copy(alpha = 0.08f),
-            Color(0xFF222838)
+            CardBorder
         )
     )
 
@@ -332,8 +333,8 @@ private fun SupportedFormatsFooter(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF111520).copy(alpha = 0.8f),
-        border = BorderStroke(1.dp, Color(0xFF1E2536))
+        color = SubtleCardSurface.copy(alpha = 0.8f),
+        border = BorderStroke(1.dp, SubtleCardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -421,7 +422,7 @@ private fun RecentSessionsList(
     ) {
         items(
             items = recentSessions,
-            key = { it.uri }
+            key = { it.sessionId.ifEmpty { it.uri } }
         ) { session ->
             RecentSessionItem(
                 session = session,
@@ -461,9 +462,9 @@ private fun RecentSessionItem(
             },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF131722)
+            containerColor = CardSurface
         ),
-        border = BorderStroke(1.dp, Color(0xFF222838))
+        border = BorderStroke(1.dp, CardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -516,14 +517,64 @@ private fun RecentSessionItem(
                 )
             }
 
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(40.dp)
-            ) {
+            IconButton(onClick = onRemove) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_delete_24),
                     contentDescription = stringResource(R.string.remove_session),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentSessionsEmptyState(
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = SubtleCardSurface.copy(alpha = 0.8f),
+            border = BorderStroke(1.dp, SubtleCardBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_restore_24),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.no_recent_sessions),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.no_recent_sessions_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
         }

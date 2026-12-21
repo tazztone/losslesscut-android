@@ -86,7 +86,7 @@ class SmartCutOverlayController(
                 } else {
                     silenceController.hideInsideSmartCut()
                     if (visualController == null) {
-                        val visualRoot = viewFlipper!!.getChildAt(1)
+                        val visualRoot = viewFlipper?.getChildAt(1) ?: return
                         visualController = VisualDetectionOverlayController(
                             context = context,
                             scope = scope,

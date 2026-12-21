@@ -152,26 +152,32 @@ class VideoEditingRepositoryImpl @Inject constructor(
     override suspend fun saveSession(sessionId: String, clips: List<MediaClip>): Result<Unit> = withContext(ioDispatcher) {
         if (clips.isEmpty()) return@withContext Result.success(Unit)
         try {
-            val sessionFile = File(sessionsDir, "session_$sessionId.json")
-            val temporaryFile = File(sessionsDir, "session_$sessionId.json.tmp")
-            try {
-                temporaryFile.writeText(json.encodeToString(clips))
-                Files.move(temporaryFile.toPath(), sessionFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temporaryFile.toPath(), sessionFile.toPath(), REPLACE_EXISTING)
-            } finally {
-                if (temporaryFile.exists()) temporaryFile.delete()
-            }
-            val indexUpdated = updateSessionIndex(
-                SessionSummary(
+            sessionIndexMutex.withLock {
+                val sessionFile = File(sessionsDir, "session_$sessionId.json")
+                val temporaryFile = File(sessionsDir, "session_$sessionId.json.tmp")
+                try {
+                    temporaryFile.writeText(json.encodeToString(clips))
+                    Files.move(temporaryFile.toPath(), sessionFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(temporaryFile.toPath(), sessionFile.toPath(), REPLACE_EXISTING)
+                } finally {
+                    if (temporaryFile.exists()) temporaryFile.delete()
+                }
+                val summary = SessionSummary(
                     uri = clips.first().uri,
                     fileName = clips.first().fileName,
                     clipCount = clips.size,
                     updatedAtEpochMs = System.currentTimeMillis(),
                     sessionId = sessionId
                 )
-            )
-            if (!indexUpdated) throw IOException("Failed to update recent session index")
+                val updated = buildList {
+                    add(summary)
+                    addAll(readSessionIndex().filterNot { normalizedSessionId(it) == summary.sessionId })
+                }.take(MAX_RECENT_SESSIONS)
+                if (!writeSessionIndex(updated)) {
+                    throw IOException("Failed to update recent session index")
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -215,7 +221,8 @@ class VideoEditingRepositoryImpl @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("VideoEditingRepositoryImpl", "Failed to restore session", e)
+            Log.e("VideoEditingRepositoryImpl", "Failed to restore session, pruning corrupt entry", e)
+            deleteSession(sessionId)
             null
         }
     }
@@ -274,16 +281,6 @@ class VideoEditingRepositoryImpl @Inject constructor(
 
     private fun getSessionId(uriString: String): String {
         return HashUtils.sha256(uriString)
-    }
-
-    private suspend fun updateSessionIndex(summary: SessionSummary): Boolean {
-        sessionIndexMutex.withLock {
-            val updated = buildList {
-                add(summary)
-                addAll(readSessionIndex().filterNot { normalizedSessionId(it) == summary.sessionId })
-            }.take(MAX_RECENT_SESSIONS)
-            return writeSessionIndex(updated)
-        }
     }
 
     private fun readSessionIndex(): List<SessionSummary> {

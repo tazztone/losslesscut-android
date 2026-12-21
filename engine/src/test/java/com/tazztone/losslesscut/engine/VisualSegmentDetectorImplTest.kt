@@ -273,4 +273,34 @@ class VisualSegmentDetectorImplTest {
         verify { mockCodec.stop() }
         verify { mockCodec.release() }
     }
+
+    @Test
+    fun `analyze handles missing KEY_DURATION without crashing`() = runBlocking {
+        val format = mockk<MediaFormat>(relaxed = true)
+        every { anyConstructed<MediaExtractor>().trackCount } returns 1
+        every { anyConstructed<MediaExtractor>().getTrackFormat(0) } returns format
+        every { format.getString(MediaFormat.KEY_MIME) } returns "video/avc"
+        every { format.containsKey(MediaFormat.KEY_DURATION) } returns false
+        every { format.getLong(MediaFormat.KEY_DURATION) } throws NullPointerException("Missing KEY_DURATION")
+        every { format.getInteger(MediaFormat.KEY_WIDTH) } returns 640
+        every { format.getInteger(MediaFormat.KEY_HEIGHT) } returns 360
+        every { anyConstructed<MediaExtractor>().selectTrack(0) } returns Unit
+        every { anyConstructed<MediaExtractor>().readSampleData(any(), any()) } returns -1
+        every { anyConstructed<MediaExtractor>().release() } returns Unit
+
+        val mockCodec = mockk<MediaCodec>(relaxed = true)
+        every { MediaCodec.createDecoderByType(any()) } returns mockCodec
+        every { mockCodec.dequeueInputBuffer(any()) } returns 0
+        every { mockCodec.getInputBuffer(any()) } returns ByteBuffer.allocate(1024)
+        var outputCalls = 0
+        every { mockCodec.dequeueOutputBuffer(any(), any()) } answers {
+            val info = firstArg<MediaCodec.BufferInfo>()
+            if (outputCalls++ == 0) info.set(0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            0
+        }
+
+        val result = detector.analyze("test_uri", 5) { _, _ -> }
+        assertTrue(result.isEmpty())
+        verify { mockCodec.release() }
+    }
 }

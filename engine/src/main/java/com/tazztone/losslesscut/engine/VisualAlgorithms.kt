@@ -144,7 +144,7 @@ internal object VisualAlgorithms {
     fun calculatePHash(smallY: ByteArray): Long {
         require(smallY.size >= DOWNSCALE_SIZE * DOWNSCALE_SIZE) { "smallY must be at least 32x32" }
 
-        val ctx = pHashContext.get()!!
+        val ctx = pHashContext.get() ?: PHashContext().also { pHashContext.set(it) }
         val rowTransformed = ctx.rowTransformed
         val finalDct = ctx.finalDct
         val acValues = ctx.acValues

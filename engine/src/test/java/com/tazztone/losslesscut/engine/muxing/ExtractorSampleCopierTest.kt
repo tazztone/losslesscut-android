@@ -118,17 +118,16 @@ class ExtractorSampleCopierTest {
         every { extractor.seekTo(any(), any()) } returns Unit
 
         // globalOffsetUs = 2,000,000 Us (2 seconds)
+        val capturedPts = mutableListOf<Long>()
+        every { muxerWriter.writeSampleData(0, any(), any()) } answers {
+            capturedPts.add(thirdArg<android.media.MediaCodec.BufferInfo>().presentationTimeUs)
+        }
         val results = copier.copy(plan, 0L, 2000000L, buffer, 2000000L)
 
         // First sample: map(500ms, 500ms, 2000ms) -> 2000ms
         // Second sample: map(1000ms, 500ms, 2000ms) -> 2500ms
-        
-        val bufferInfoSlot = mutableListOf<android.media.MediaCodec.BufferInfo>()
-        verify { muxerWriter.writeSampleData(0, any(), capture(bufferInfoSlot)) }
-        
-        assertEquals(2000000L, bufferInfoSlot[0].presentationTimeUs)
-        assertEquals(2500000L, bufferInfoSlot[1].presentationTimeUs)
-        
+        assertEquals(listOf(2000000L, 2500000L), capturedPts)
+
         // Relative last sample time: 2500ms - 2000ms = 500ms
         assertEquals(500000L, results[0])
     }
@@ -171,17 +170,17 @@ class ExtractorSampleCopierTest {
         every { extractor.getTrackFormat(0) } returns metaFormat
         every { extractor.getTrackFormat(1) } returns videoFormat
 
+        val capturedPts = mutableListOf<Long>()
+        every { muxerWriter.writeSampleData(any(), any(), any()) } answers {
+            capturedPts.add(thirdArg<android.media.MediaCodec.BufferInfo>().presentationTimeUs)
+        }
         val results = copier.copy(plan, 0L, 2000000L, buffer, 0L)
-
-        val bufferInfoSlot = mutableListOf<android.media.MediaCodec.BufferInfo>()
-        verify { muxerWriter.writeSampleData(any(), any(), capture(bufferInfoSlot)) }
 
         // Since metadata sample at 0ms occurred before any primary track, it should have been skipped.
         // So only 1 sample (video at 500ms) should be written.
-        assertEquals(1, bufferInfoSlot.size)
         // Video sample maps: map(500ms, 500ms, 0) -> 0
-        assertEquals(0L, bufferInfoSlot[0].presentationTimeUs)
-        
+        assertEquals(listOf(0L), capturedPts)
+
         // Relative last sample time for video track (track 1, mapped to muxer 1):
         // presUs = 0, globalOffsetUs = 0 -> relativeTime = 0
         assertEquals(0L, results[1])
@@ -227,20 +226,21 @@ class ExtractorSampleCopierTest {
         every { extractor.getTrackFormat(0) } returns videoFormat
         every { extractor.getTrackFormat(1) } returns audioFormat
 
+        val capturedPts = mutableListOf<Long>()
+        every { muxerWriter.writeSampleData(any(), any(), any()) } answers {
+            capturedPts.add(thirdArg<android.media.MediaCodec.BufferInfo>().presentationTimeUs)
+        }
         val results = copier.copy(plan, 0L, 20000000L, buffer, 0L)
 
-        val bufferInfoSlot = mutableListOf<android.media.MediaCodec.BufferInfo>()
-        verify { muxerWriter.writeSampleData(any(), any(), capture(bufferInfoSlot)) }
-
         // There are 3 samples written (1 audio, 2 video)
-        assertEquals(3, bufferInfoSlot.size)
+        assertEquals(3, capturedPts.size)
 
         // The first video sample is I-frame (written second) -> expected PTS = 13667us
-        assertEquals(13667L, bufferInfoSlot[1].presentationTimeUs)
+        assertEquals(13667L, capturedPts[1])
 
         // The second video sample is B-frame (written third) -> expected clamped PTS = 13667us
-        assertEquals(13667L, bufferInfoSlot[2].presentationTimeUs)
-        
+        assertEquals(13667L, capturedPts[2])
+
         // Relative last sample time for video track (track 0, mapped to muxer 0):
         assertEquals(13667L, results[0])
     }

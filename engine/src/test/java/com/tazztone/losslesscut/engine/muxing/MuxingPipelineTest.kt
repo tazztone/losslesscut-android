@@ -237,6 +237,34 @@ public class MuxingPipelineTest {
     }
 
     @Test
+    public fun executeCutFailsAndDeletesOutputWhenNoSamplesCopied() = runBlocking {
+        val pfd = createTempPfd()
+        every { contentResolver.openFileDescriptor(any(), "rw") } returns pfd
+
+        every { inspector.inspect(any(), any(), any(), any(), any()) } returns SelectedTrackPlan(
+            trackMap = mapOf(0 to 0),
+            isVideoTrackMap = mapOf(0 to true),
+            bufferSize = 2048,
+            hasVideoTrack = true,
+            durationUs = 10000000L
+        )
+        coEvery { anyConstructed<ExtractorSampleCopier>().copy(any(), any(), any(), any()) } returns emptyMap()
+        coEvery { anyConstructed<ExtractorSampleCopier>().copy(any(), any(), any(), any(), any()) } returns emptyMap()
+
+        val request = MuxingCutRequest(
+            inputUri = "content://media/1",
+            outputUri = "content://media/empty_out",
+            startMs = 0L,
+            endMs = 5000L
+        )
+
+        val result = pipeline.executeCut(request)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is IOException)
+        verify { contentResolver.delete(Uri.parse("content://media/empty_out"), null, null) }
+    }
+
+    @Test
     public fun executeMergeFailsWhenClipsListIsEmpty() = runBlocking {
         val request = MuxingMergeRequest(
             outputUri = "content://media/out",

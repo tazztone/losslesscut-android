@@ -278,4 +278,40 @@
     <string name="previous_match">Previous Match</string>
     <string name="next_match">Next Match</string>
     <string name="select_audio_track">Select Audio Track</string>
+    <string name="undo_limit_desc">Maximum undo/redo history steps preserved during editing.</string>
+    <string name="jpg_quality_desc">Compression quality for saved JPEG snapshots.</string>
+    <string name="visual_frame_step_auto">Auto (Smart)</string>
+    <string name="visual_frame_step_auto_short">Auto</string>
+    <plurals name="visual_frame_step_frames">
+        <item quantity="one">%1$d frame</item>
+        <item quantity="other">%1$d frames</item>
+    </plurals>
+    <plurals name="cache_retention_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="storage_path_prefix">Storage &gt; %1$s</string>
+    <string name="accent_cyan">Cyan</string>
+    <string name="accent_purple">Purple</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_yellow">Yellow</string>
+    <string name="accent_red">Red</string>
+    <string name="accent_orange">Orange</string>
+    <string name="preset_mib">%1$d MiB</string>
+    <string name="preset_gib">%1$d GiB</string>
+    <string name="audio_channel_mono">Mono</string>
+    <string name="audio_channel_stereo">Stereo</string>
+    <string name="audio_track_label">Track %1$d: %2$s</string>
+    <string name="progress_percent_complete">%1$d percent complete</string>
+    <string name="error_unknown">Unknown error</string>
+    <string name="export_merging_segments">Merging segments…</string>
+    <string name="export_error_no_clips">No clips to export.</string>
+    <string name="export_error_invalid_clip">Selected clip index is invalid.</string>
+    <string name="export_error_no_tracks_merge">No tracks found to merge.</string>
+    <string name="export_error_no_tracks_cut">No tracks found to cut.</string>
+    <string name="export_error_create_output">Failed to create output file.</string>
+    <string name="export_error_create_segment_output">Failed to create output file for segment %1$d.</string>
+    <string name="export_error_segment_failed">Segment %1$d failed: %2$s</string>
+    <string name="export_error_merge_failed">Merge failed: %1$s</string>
+    <string name="export_error_unknown">Export failed: %1$s</string>
 </resources>

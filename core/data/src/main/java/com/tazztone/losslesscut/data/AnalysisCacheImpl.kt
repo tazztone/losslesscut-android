@@ -50,7 +50,7 @@ class AnalysisCacheImpl @Inject constructor(
     }
 
     private fun getClipIdentityHash(clip: MediaClip): String {
-        val input = "${clip.uri}_${clip.durationMs}_${clip.width}x${clip.height}_" +
+        val input = "${clip.uri}_${clip.fileName}_${clip.durationMs}_${clip.width}x${clip.height}_" +
                 "${clip.videoMime}_${clip.audioMime}_${clip.sampleRate}_${clip.channelCount}_" +
                 "${clip.fps}_${clip.rotation}_${clip.isAudioOnly}"
         return HashUtils.sha256(input)
@@ -58,7 +58,7 @@ class AnalysisCacheImpl @Inject constructor(
 
     override fun getWaveform(clip: MediaClip, trackId: Int?): WaveformResult? = synchronized(lock) {
         val clipHash = getClipIdentityHash(clip)
-        val file = File(cacheDir, "waveform_${clipHash}_t${trackId ?: 0}_v3.bin")
+        val file = File(cacheDir, "waveform_${clipHash}_t${trackId ?: 0}_v$WAVEFORM_PAYLOAD_VERSION.bin")
         if (!file.exists()) return null
 
         try {
@@ -101,8 +101,8 @@ class AnalysisCacheImpl @Inject constructor(
             return
         }
         val clipHash = getClipIdentityHash(clip)
-        val targetFile = File(cacheDir, "waveform_${clipHash}_t${trackId ?: 0}_v3.bin")
-        val tmpFile = File(cacheDir, "waveform_${clipHash}_t${trackId ?: 0}_v3.bin.tmp")
+        val targetFile = File(cacheDir, "waveform_${clipHash}_t${trackId ?: 0}_v$WAVEFORM_PAYLOAD_VERSION.bin")
+        val tmpFile = File(cacheDir, "waveform_${clipHash}_t${trackId ?: 0}_v$WAVEFORM_PAYLOAD_VERSION.bin.tmp")
 
         try {
             DataOutputStream(FileOutputStream(tmpFile)).use { out ->
@@ -129,7 +129,7 @@ class AnalysisCacheImpl @Inject constructor(
         sampleIntervalFrames: Int
     ): List<FrameAnalysis>? = synchronized(lock) {
         val clipHash = getClipIdentityHash(clip)
-        val file = File(cacheDir, "visual_${clipHash}_${sampleIntervalFrames}f_v2.bin")
+        val file = File(cacheDir, "visual_${clipHash}_${sampleIntervalFrames}f_v$VISUAL_PAYLOAD_VERSION.bin")
         if (!file.exists()) return null
 
         try {
@@ -185,8 +185,8 @@ class AnalysisCacheImpl @Inject constructor(
     ): Unit = synchronized(lock) {
         if (analysis.size > MAX_FRAME_ANALYSIS_SAMPLES) return
         val clipHash = getClipIdentityHash(clip)
-        val targetFile = File(cacheDir, "visual_${clipHash}_${sampleIntervalFrames}f_v2.bin")
-        val tmpFile = File(cacheDir, "visual_${clipHash}_${sampleIntervalFrames}f_v2.bin.tmp")
+        val targetFile = File(cacheDir, "visual_${clipHash}_${sampleIntervalFrames}f_v$VISUAL_PAYLOAD_VERSION.bin")
+        val tmpFile = File(cacheDir, "visual_${clipHash}_${sampleIntervalFrames}f_v$VISUAL_PAYLOAD_VERSION.bin.tmp")
 
         try {
             DataOutputStream(FileOutputStream(tmpFile)).use { out ->
@@ -294,7 +294,7 @@ class AnalysisCacheImpl @Inject constructor(
     }
 
     companion object {
-        private const val WAVEFORM_PAYLOAD_VERSION = 2
+        private const val WAVEFORM_PAYLOAD_VERSION = 3
         private const val VISUAL_PAYLOAD_VERSION = 2
         private const val WAVEFORM_HEADER_BYTES = Int.SIZE_BYTES + Long.SIZE_BYTES + Float.SIZE_BYTES + Int.SIZE_BYTES
         private const val VISUAL_HEADER_BYTES = Int.SIZE_BYTES + Int.SIZE_BYTES

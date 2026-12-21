@@ -11,10 +11,13 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.TooltipCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tazztone.losslesscut.R
+import com.tazztone.losslesscut.data.AppPreferences
 import com.tazztone.losslesscut.domain.model.*
 import com.tazztone.losslesscut.util.asString
 import com.tazztone.losslesscut.util.setupAutoRepeat
@@ -27,8 +30,7 @@ import com.tazztone.losslesscut.viewmodel.VideoEditingViewModel
 import com.tazztone.losslesscut.viewmodel.ExportSettings
 import com.tazztone.losslesscut.ui.editor.SegmentActionPopup
 import com.tazztone.losslesscut.ui.compose.settings.SettingsBottomSheetDialogFragment
-import com.tazztone.losslesscut.ui.compose.loading.LoadingOverlay
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.tazztone.losslesscut.ui.compose.loading.LoadingOverlayHost
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import java.util.Locale
@@ -52,12 +54,16 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
     private lateinit var exportOptionsController: com.tazztone.losslesscut.ui.editor.ExportOptionsDialogPresenter
     private lateinit var backPressDelegate: com.tazztone.losslesscut.ui.editor.BackPressDelegate
     private lateinit var segmentActionPopup: SegmentActionPopup
+    private lateinit var loadingOverlayHost: LoadingOverlayHost
     
     private var isDraggingTimeline = false
     private var lastLoadedClipId: UUID? = null
 
     @Inject
     lateinit var storageUtils: StorageUtils
+
+    @Inject
+    lateinit var preferences: AppPreferences
 
     private var pendingDeleteMediaStoreUris: List<Uri> = emptyList()
     private var pendingDeleteDeferredUris: List<Uri> = emptyList()
@@ -208,9 +214,7 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
     }
 
     private fun initializeViews() {
-        binding.loadingScreen.composeLoadingView.setViewCompositionStrategy(
-            ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
-        )
+        loadingOverlayHost = LoadingOverlayHost(binding.loadingScreen.composeLoadingView)
 
         val addClipsAction = {
             playerManager.player?.pause()
@@ -333,84 +337,86 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
 
     private fun observeViewModel() {
         viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.uiState.collect { state ->
-                when (state) {
-                    is VideoEditingUiState.Loading -> {
-                        binding.loadingScreen.root.visibility = View.VISIBLE
-                        binding.loadingScreen.composeLoadingView.setContent {
-                            LoadingOverlay(
-                                progress = state.progress,
-                                message = state.message?.asString(requireContext()),
-                                isVisible = true
-                            )
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.uiState.collect { state ->
+                        when (state) {
+                            is VideoEditingUiState.Loading -> {
+                                binding.loadingScreen.root.visibility = View.VISIBLE
+                                loadingOverlayHost.show(
+                                    progress = state.progress,
+                                    message = state.message?.asString(requireContext()),
+                                    accentColorName = preferences.getAccentColorSync()
+                                )
+                            }
+                            is VideoEditingUiState.Success -> {
+                                binding.loadingScreen.root.visibility = View.GONE
+                                loadingOverlayHost.hide()
+                                handleSuccessState(state)
+                            }
+                            is VideoEditingUiState.Error -> {
+                                binding.loadingScreen.root.visibility = View.GONE
+                                loadingOverlayHost.hide()
+                                showErrorDialog(state.error.asString(requireContext()))
+                            }
+                            else -> {}
                         }
                     }
-                    is VideoEditingUiState.Success -> {
-                        binding.loadingScreen.root.visibility = View.GONE
-                        binding.loadingScreen.composeLoadingView.setContent {}
-                        handleSuccessState(state)
-                    }
-                    is VideoEditingUiState.Error -> {
-                        binding.loadingScreen.root.visibility = View.GONE
-                        binding.loadingScreen.composeLoadingView.setContent {}
-                        showErrorDialog(state.error.asString(requireContext()))
-                    }
-                    else -> {}
                 }
-            }
-        }
-        
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.uiEvents.collect { event ->
-                when (event) {
-                    is VideoEditingEvent.ShowToast -> {
-                        val msg = event.message.asString(requireContext())
-                        Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
-                    }
-                    is VideoEditingEvent.ExportComplete -> {
-                        if (event.success && event.outputUris.isNotEmpty()) {
-                            val bottomSheet = com.tazztone.losslesscut.ui.compose.export.ExportSuccessBottomSheetDialogFragment.newInstance(
-                                outputUris = event.outputUris,
-                                isAudioOnly = event.isAudioOnly
-                            )
-                            bottomSheet.show(childFragmentManager, "ExportSuccessBottomSheet")
-                        }
-                        if (event.success && event.deleteOriginalAfterExport && event.sourceUris.isNotEmpty()) {
-                            viewLifecycleOwner.lifecycleScope.launch {
-                                val uris = event.sourceUris.map { Uri.parse(it) }
-                                when (val result = storageUtils.deleteOriginalMedia(uris)) {
-                                    is MediaDeletionResult.Success -> {
-                                        Toast.makeText(requireContext(), R.string.original_clip_deleted, Toast.LENGTH_SHORT).show()
-                                        viewModel.onOriginalClipsDeleted(result.removedUris)
-                                    }
-                                    is MediaDeletionResult.RequiresPermissionPrompt -> {
-                                        pendingDeleteMediaStoreUris = result.mediaStoreUris
-                                        pendingDeleteDeferredUris = result.deferredDocumentUris
-                                        deletePermissionLauncher.launch(
-                                            IntentSenderRequest.Builder(result.intentSender).build()
-                                        )
-                                    }
-                                    is MediaDeletionResult.Failed -> {
-                                        if (result.removedUris.isNotEmpty()) {
-                                            viewModel.onOriginalClipsDeleted(result.removedUris)
+                
+                launch {
+                    viewModel.uiEvents.collect { event ->
+                        when (event) {
+                            is VideoEditingEvent.ShowToast -> {
+                                val msg = event.message.asString(requireContext())
+                                Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
+                            }
+                            is VideoEditingEvent.ExportComplete -> {
+                                if (event.success && event.outputUris.isNotEmpty()) {
+                                    val bottomSheet = com.tazztone.losslesscut.ui.compose.export.ExportSuccessBottomSheetDialogFragment.newInstance(
+                                        outputUris = event.outputUris,
+                                        isAudioOnly = event.isAudioOnly
+                                    )
+                                    bottomSheet.show(childFragmentManager, "ExportSuccessBottomSheet")
+                                }
+                                if (event.success && event.deleteOriginalAfterExport && event.sourceUris.isNotEmpty()) {
+                                    viewLifecycleOwner.lifecycleScope.launch {
+                                        val uris = event.sourceUris.map { Uri.parse(it) }
+                                        when (val result = storageUtils.deleteOriginalMedia(uris)) {
+                                            is MediaDeletionResult.Success -> {
+                                                Toast.makeText(requireContext(), R.string.original_clip_deleted, Toast.LENGTH_SHORT).show()
+                                                viewModel.onOriginalClipsDeleted(result.removedUris)
+                                            }
+                                            is MediaDeletionResult.RequiresPermissionPrompt -> {
+                                                pendingDeleteMediaStoreUris = result.mediaStoreUris
+                                                pendingDeleteDeferredUris = result.deferredDocumentUris
+                                                deletePermissionLauncher.launch(
+                                                    IntentSenderRequest.Builder(result.intentSender).build()
+                                                )
+                                            }
+                                            is MediaDeletionResult.Failed -> {
+                                                if (result.removedUris.isNotEmpty()) {
+                                                    viewModel.onOriginalClipsDeleted(result.removedUris)
+                                                }
+                                                val msg = getString(R.string.failed_to_delete_original, result.exception.message ?: "")
+                                                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+                                            }
                                         }
-                                        val msg = getString(R.string.failed_to_delete_original, result.exception.message ?: "")
-                                        Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
+
+                            is VideoEditingEvent.DismissHints -> binding.seekerContainer.customVideoSeeker.dismissHints()
+                            is VideoEditingEvent.SeekToPosition -> playerManager.seekTo(event.positionMs)
+                            else -> {}
                         }
                     }
-
-                    is VideoEditingEvent.DismissHints -> binding.seekerContainer.customVideoSeeker.dismissHints()
-                    is VideoEditingEvent.SeekToPosition -> playerManager.seekTo(event.positionMs)
-                    else -> {}
+                }
+                
+                launch {
+                    viewModel.waveformData.collect { waveform -> binding.seekerContainer.customVideoSeeker.setWaveformData(waveform) }
                 }
             }
-        }
-        
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.waveformData.collect { waveform -> binding.seekerContainer.customVideoSeeker.setWaveformData(waveform) }
         }
     }
 
@@ -462,8 +468,6 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
 
 
     private fun handleSuccessState(state: VideoEditingUiState.Success) {
-        binding.loadingScreen.root.visibility = View.GONE
-        binding.loadingScreen.composeLoadingView.setContent {}
         val selectedClip = state.clips.getOrNull(state.selectedClipIndex) ?: return
 
         syncPlayerAndSeeker(state, selectedClip)
@@ -549,10 +553,10 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
         audioTracks: List<com.tazztone.losslesscut.domain.model.MediaTrack>
     ) {
         val items = audioTracks.mapIndexed { index, track ->
-            val codec = track.mimeType.substringAfter('/').uppercase()
+            val codec = track.mimeType.substringAfter('/').uppercase(Locale.ROOT)
             val channels = when (track.channelCount) {
-                1 -> "Mono"
-                2 -> "Stereo"
+                1 -> getString(R.string.audio_channel_mono)
+                2 -> getString(R.string.audio_channel_stereo)
                 6 -> "5.1"
                 else -> if (track.channelCount > 0) "${track.channelCount}ch" else ""
             }
@@ -560,7 +564,7 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
             val details = listOf(codec, channels, sampleRateKhz, track.title, track.language)
                 .filter { !it.isNullOrBlank() }
                 .joinToString(" • ")
-            "Track ${index + 1}: $details"
+            getString(R.string.audio_track_label, index + 1, details)
         }
 
         MaterialAlertDialogBuilder(requireContext())

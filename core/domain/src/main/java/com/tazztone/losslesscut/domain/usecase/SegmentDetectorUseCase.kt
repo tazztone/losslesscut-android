@@ -48,11 +48,12 @@ public class SegmentDetectorUseCase @Inject constructor(
         cancelVisual()
         val requestId = requestGeneration.incrementAndGet()
 
-        if (hasCachedAnalysisFor(uri, config)) {
+        val localCache = cachedAnalysis
+        if (localCache != null && cachedUri == uri && cachedIntervalFrames == config.sampleIntervalFrames) {
             // Memory cache hit, fast-path filter
             visualJob = scope.launch(ioDispatcher) {
                 val ranges = VisualSegmentFilter.filter(
-                    frames = cachedAnalysis!!,
+                    frames = localCache,
                     strategy = config.strategy,
                     threshold = config.sensitivityThreshold,
                     minSegmentMs = config.minSegmentDurationMs,
@@ -143,12 +144,6 @@ public class SegmentDetectorUseCase @Inject constructor(
         cachedAnalysis = null
         cachedIntervalFrames = -1
         cachedUri = null
-    }
-
-    private fun hasCachedAnalysisFor(uri: String, config: VisualDetectionConfig): Boolean {
-        return cachedAnalysis != null &&
-                cachedUri == uri &&
-                cachedIntervalFrames == config.sampleIntervalFrames
     }
 
     private inline fun notifyIfCurrent(requestId: Long, callback: () -> Unit) {

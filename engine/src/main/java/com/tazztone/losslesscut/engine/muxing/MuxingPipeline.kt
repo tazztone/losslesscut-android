@@ -102,37 +102,13 @@ public class MuxingPipeline @Inject constructor(
             if (plan.trackMap.isEmpty()) {
                 Result.failure(IOException("No tracks found"))
             } else {
-                val endUs = if (request.endMs > 0) {
-                    request.endMs * MS_TO_US
-                } else if (plan.durationUs > 0) {
-                    plan.durationUs
-                } else {
-                    Long.MAX_VALUE
+                val (result, releasedMuxer) = runCutPipeline(extractor, muxerWriter, pfd, plan, request)
+                if (releasedMuxer) muxerWriter = null
+                if (result.isSuccess) {
+                    pfd = null
+                    success = true
                 }
-
-                if (plan.hasVideoTrack && request.rotationOverride != null) {
-                    muxerWriter.setOrientationHint(request.rotationOverride)
-                }
-
-                muxerWriter.start()
-                val copier = ExtractorSampleCopier(extractor, muxerWriter, timeMapper)
-                copier.copy(plan, request.startMs * MS_TO_US, endUs, ByteBuffer.allocateDirect(plan.bufferSize))
-
-                if (!muxerWriter.stopAndReleaseSafely()) {
-                    muxerWriter = null
-                    throw IOException("Failed to finalize muxer")
-                }
-                muxerWriter = null
-                pfd.close()
-                pfd = null
-
-                if (plan.hasVideoTrack) {
-                    mediaFinalizer.finalizeVideo(request.outputUri)
-                } else {
-                    mediaFinalizer.finalizeAudio(request.outputUri)
-                }
-                success = true
-                Result.success(request.outputUri)
+                result
             }
         } catch (e: CancellationException) {
             throw e
@@ -151,6 +127,47 @@ public class MuxingPipeline @Inject constructor(
             }
         }
         return cutResult
+    }
+
+    private suspend fun runCutPipeline(
+        extractor: MediaExtractor,
+        muxerWriter: MuxerWriter,
+        pfd: ParcelFileDescriptor,
+        plan: SelectedTrackPlan,
+        request: MuxingCutRequest
+    ): Pair<Result<String>, Boolean> {
+        val endUs = resolveCutEndUs(request.endMs, plan.durationUs)
+        if (plan.hasVideoTrack && request.rotationOverride != null) {
+            muxerWriter.setOrientationHint(request.rotationOverride)
+        }
+        muxerWriter.start()
+        val copier = ExtractorSampleCopier(extractor, muxerWriter, timeMapper)
+        val copiedTracks = copier.copy(
+            plan, request.startMs * MS_TO_US, endUs, ByteBuffer.allocateDirect(plan.bufferSize)
+        )
+        if (copiedTracks.isEmpty()) {
+            return Result.failure<String>(IOException("No samples found in requested range")) to false
+        }
+        if (!muxerWriter.stopAndReleaseSafely()) {
+            return Result.failure<String>(IOException("Failed to finalize muxer")) to true
+        }
+        pfd.close()
+        finalizeCutMedia(request.outputUri, plan.hasVideoTrack)
+        return Result.success(request.outputUri) to true
+    }
+
+    private fun resolveCutEndUs(endMs: Long, durationUs: Long): Long = when {
+        endMs > 0 -> endMs * MS_TO_US
+        durationUs > 0 -> durationUs
+        else -> Long.MAX_VALUE
+    }
+
+    private fun finalizeCutMedia(outputUri: String, hasVideoTrack: Boolean) {
+        if (hasVideoTrack) {
+            mediaFinalizer.finalizeVideo(outputUri)
+        } else {
+            mediaFinalizer.finalizeAudio(outputUri)
+        }
     }
 
     @Suppress("TooGenericExceptionCaught", "ReturnCount")

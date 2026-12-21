@@ -17,6 +17,20 @@ public class ExportUseCase @Inject constructor(
     private val repository: IVideoEditingRepository,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
+    public sealed interface ExportMessage {
+        public data object MergingSegments : ExportMessage
+        public data class SavingSegment(val index: Int, val total: Int) : ExportMessage
+        public data object NoClipsToExport : ExportMessage
+        public data object InvalidSelectedClip : ExportMessage
+        public data object NoTracksToMerge : ExportMessage
+        public data object NoTracksToCut : ExportMessage
+        public data object CreateOutputFailed : ExportMessage
+        public data class CreateSegmentOutputFailed(val index: Int) : ExportMessage
+        public data class SegmentFailed(val index: Int, val reason: String) : ExportMessage
+        public data class MergeFailed(val reason: String) : ExportMessage
+        public data class UnknownError(val reason: String) : ExportMessage
+    }
+
     public sealed class Result {
         public data class Success(
             val count: Int,
@@ -24,8 +38,15 @@ public class ExportUseCase @Inject constructor(
             val deleteOriginalAfterExport: Boolean = false,
             val sourceUris: List<String> = emptyList()
         ) : Result()
-        public data class Failure(val error: String) : Result()
-        public data class Progress(val percentage: Int, val message: String) : Result()
+        public data class Failure(
+            val error: String,
+            val messageKey: ExportMessage? = null
+        ) : Result()
+        public data class Progress(
+            val percentage: Int,
+            val message: String,
+            val messageKey: ExportMessage? = null
+        ) : Result()
     }
 
     public data class Params(
@@ -42,11 +63,11 @@ public class ExportUseCase @Inject constructor(
     public fun execute(params: Params): Flow<Result> = flow {
         try {
             if (params.clips.isEmpty()) {
-                emit(Result.Failure("No clips to export"))
+                emit(Result.Failure("No clips to export", ExportMessage.NoClipsToExport))
                 return@flow
             }
             if (params.selectedClipIndex !in params.clips.indices) {
-                emit(Result.Failure("Selected clip index is invalid"))
+                emit(Result.Failure("Selected clip index is invalid", ExportMessage.InvalidSelectedClip))
                 return@flow
             }
             if (params.mergeSegments) {
@@ -57,7 +78,8 @@ public class ExportUseCase @Inject constructor(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            emit(Result.Failure(e.message ?: "Unknown export error"))
+            val msg = e.message ?: "Unknown export error"
+            emit(Result.Failure(msg, ExportMessage.UnknownError(msg)))
         }
     }.flowOn(ioDispatcher)
 
@@ -68,19 +90,19 @@ public class ExportUseCase @Inject constructor(
         }
 
         if (segments.isEmpty()) {
-            emit(Result.Failure("No tracks found to merge"))
+            emit(Result.Failure("No tracks found to merge", ExportMessage.NoTracksToMerge))
             return@flow
         }
 
-        emit(Result.Progress(0, "Merging segments..."))
+        emit(Result.Progress(0, "Merging segments...", ExportMessage.MergingSegments))
         
-        val firstClip = params.clips[params.selectedClipIndex]
+        val firstClip = params.clips.first()
         val extension = if (!params.keepVideo) "m4a" else "mp4"
         val baseName = firstClip.fileName.substringBeforeLast(".")
         val outputUri = repository.createMediaOutputUri("${baseName}_merged.$extension", !params.keepVideo)
 
         if (outputUri == null) {
-            emit(Result.Failure("Failed to create output file"))
+            emit(Result.Failure("Failed to create output file", ExportMessage.CreateOutputFailed))
             return@flow
         }
 
@@ -103,7 +125,8 @@ public class ExportUseCase @Inject constructor(
                     )
                 },
                 onFailure = {
-                    emit(failureWithCleanup(it.message ?: "Unknown merge error", listOf(outputUri)))
+                    val reason = it.message ?: "Unknown merge error"
+                    emit(failureWithCleanup(reason, listOf(outputUri), ExportMessage.MergeFailed(reason)))
                 }
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -120,7 +143,7 @@ public class ExportUseCase @Inject constructor(
         val segments = selectedClip.segments.filter { it.action == SegmentAction.KEEP }
 
         if (segments.isEmpty()) {
-            emit(Result.Failure("No tracks found to cut"))
+            emit(Result.Failure("No tracks found to cut", ExportMessage.NoTracksToCut))
             return@flow
         }
 
@@ -128,37 +151,28 @@ public class ExportUseCase @Inject constructor(
         val outputUris = mutableListOf<String>()
         val createdOutputUris = mutableListOf<String>()
         val errors = mutableListOf<String>()
+        var lastMessageKey: ExportMessage? = null
 
         try {
             for ((index, segment) in segments.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 val progress = ((index.toFloat() / segments.size) * 100).toInt()
-                emit(Result.Progress(progress, "Saving segment ${index + 1} of ${segments.size}"))
+                emit(
+                    Result.Progress(
+                        progress,
+                        "Saving segment ${index + 1} of ${segments.size}",
+                        ExportMessage.SavingSegment(index + 1, segments.size)
+                    )
+                )
 
-                val extension = if (!params.keepVideo) "m4a" else "mp4"
-                val timeSuffix = "_${TimeUtils.formatFilenameDuration(segment.startMs)}" +
-                        "-${TimeUtils.formatFilenameDuration(segment.endMs)}"
-                val baseName = selectedClip.fileName.substringBeforeLast(".")
-                val outputUri = repository.createMediaOutputUri("$baseName$timeSuffix.$extension", !params.keepVideo)
-
-                if (outputUri == null) {
-                    errors.add("Failed to create output file for segment ${index + 1}")
-                    continue
+                val segmentOutcome = cutSingleSegment(selectedClip, segment, index + 1, params, createdOutputUris)
+                if (segmentOutcome.outputUri != null) {
+                    outputUris.add(segmentOutcome.outputUri)
+                    successCount++
+                } else {
+                    segmentOutcome.error?.let(errors::add)
+                    lastMessageKey = segmentOutcome.messageKey
                 }
-                createdOutputUris.add(outputUri)
-
-                val result = repository.executeLosslessCut(
-                    selectedClip.uri, outputUri, segment.startMs, segment.endMs,
-                    params.keepAudio, params.keepVideo,
-                    params.rotationOverride ?: selectedClip.rotation, params.selectedTracks
-                )
-                result.fold(
-                    onSuccess = {
-                        outputUris.add(outputUri)
-                        successCount++
-                    },
-                    onFailure = { errors.add("Segment ${index + 1} failed: ${it.message}") }
-                )
             }
 
             if (errors.isEmpty() && successCount > 0) {
@@ -171,7 +185,8 @@ public class ExportUseCase @Inject constructor(
                     )
                 )
             } else if (errors.isNotEmpty()) {
-                emit(failureWithCleanup(errors.joinToString("\n"), createdOutputUris))
+                val key = if (errors.size == 1) lastMessageKey else null
+                emit(failureWithCleanup(errors.joinToString("\n"), createdOutputUris, key))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             cleanupOutputs(createdOutputUris)
@@ -182,10 +197,55 @@ public class ExportUseCase @Inject constructor(
         }
     }
 
-    private suspend fun failureWithCleanup(message: String, outputUris: List<String>): Result.Failure {
+    private data class SegmentCutOutcome(
+        val outputUri: String? = null,
+        val error: String? = null,
+        val messageKey: ExportMessage? = null
+    )
+
+    private suspend fun cutSingleSegment(
+        selectedClip: MediaClip,
+        segment: TrimSegment,
+        oneBasedIndex: Int,
+        params: Params,
+        createdOutputUris: MutableList<String>
+    ): SegmentCutOutcome {
+        val extension = if (!params.keepVideo) "m4a" else "mp4"
+        val timeSuffix = "_${TimeUtils.formatFilenameDuration(segment.startMs)}" +
+            "-${TimeUtils.formatFilenameDuration(segment.endMs)}"
+        val baseName = selectedClip.fileName.substringBeforeLast(".")
+        val outputUri = repository.createMediaOutputUri("$baseName$timeSuffix.$extension", !params.keepVideo)
+            ?: return SegmentCutOutcome(
+                error = "Failed to create output file for segment $oneBasedIndex",
+                messageKey = ExportMessage.CreateSegmentOutputFailed(oneBasedIndex)
+            )
+        createdOutputUris.add(outputUri)
+
+        val result = repository.executeLosslessCut(
+            selectedClip.uri, outputUri, segment.startMs, segment.endMs,
+            params.keepAudio, params.keepVideo,
+            params.rotationOverride ?: selectedClip.rotation, params.selectedTracks
+        )
+        return result.fold(
+            onSuccess = { SegmentCutOutcome(outputUri = outputUri) },
+            onFailure = {
+                val reason = it.message ?: "Unknown error"
+                SegmentCutOutcome(
+                    error = "Segment $oneBasedIndex failed: ${it.message}",
+                    messageKey = ExportMessage.SegmentFailed(oneBasedIndex, reason)
+                )
+            }
+        )
+    }
+
+    private suspend fun failureWithCleanup(
+        message: String,
+        outputUris: List<String>,
+        messageKey: ExportMessage? = null
+    ): Result.Failure {
         val cleanupFailures = cleanupOutputs(outputUris)
         return if (cleanupFailures.isEmpty()) {
-            Result.Failure(message)
+            Result.Failure(message, messageKey)
         } else {
             Result.Failure("$message\nFailed to clean up output: ${cleanupFailures.joinToString()}")
         }

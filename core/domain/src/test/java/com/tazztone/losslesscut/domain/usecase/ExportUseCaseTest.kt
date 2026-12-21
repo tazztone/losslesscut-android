@@ -218,7 +218,10 @@ internal class ExportUseCaseTest {
             ExportUseCase.Params(emptyList(), 0, true, true, null, mergeSegments = false)
         ).toList()
 
-        assertEquals(ExportUseCase.Result.Failure("No clips to export"), results.single())
+        assertEquals(
+            ExportUseCase.Result.Failure("No clips to export", ExportUseCase.ExportMessage.NoClipsToExport),
+            results.single()
+        )
     }
 
     @Test
@@ -234,7 +237,13 @@ internal class ExportUseCaseTest {
             )
         ).toList()
 
-        assertEquals(ExportUseCase.Result.Failure("Selected clip index is invalid"), results.single())
+        assertEquals(
+            ExportUseCase.Result.Failure(
+                "Selected clip index is invalid",
+                ExportUseCase.ExportMessage.InvalidSelectedClip
+            ),
+            results.single()
+        )
     }
 
     @Test
@@ -259,5 +268,41 @@ internal class ExportUseCaseTest {
         val success = results.last() as ExportUseCase.Result.Success
         assertTrue(success.deleteOriginalAfterExport)
         assertEquals(listOf("content://test/video.mp4"), success.sourceUris)
+    }
+
+    @Test
+    internal fun `execute mergeSegments names output from first clip regardless of selectedClipIndex`() = runTest {
+        val clip1 = createDummyClip(
+            uri = "uri1",
+            fileName = "alpha.mp4",
+            segments = listOf(TrimSegment(startMs = 0, endMs = 500))
+        )
+        val clip2 = createDummyClip(
+            uri = "uri2",
+            fileName = "beta.mp4",
+            segments = listOf(TrimSegment(startMs = 0, endMs = 500))
+        )
+        val params = ExportUseCase.Params(
+            clips = listOf(clip1, clip2),
+            selectedClipIndex = 1,
+            keepAudio = true,
+            keepVideo = true,
+            rotationOverride = null,
+            mergeSegments = true
+        )
+
+        var capturedFileName: String? = null
+        coEvery { repository.createMediaOutputUri(any(), any()) } answers {
+            capturedFileName = firstArg()
+            "merged_uri"
+        }
+        coEvery { repository.executeLosslessMerge(any(), any(), any(), any(), any(), any()) } returns Result.success("merged_uri")
+
+        val results = useCase.execute(params).toList()
+
+        assertTrue(results.last() is ExportUseCase.Result.Success)
+        assertEquals("alpha_merged.mp4", capturedFileName)
+        val progress = results.filterIsInstance<ExportUseCase.Result.Progress>().first()
+        assertEquals(ExportUseCase.ExportMessage.MergingSegments, progress.messageKey)
     }
 }
