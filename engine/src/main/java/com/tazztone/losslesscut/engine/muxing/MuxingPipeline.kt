@@ -210,7 +210,10 @@ public class MuxingPipeline @Inject constructor(
                 val mParams = LosslessEngineHelper.MergeParams(
                     request.clips, muxerWriter, init, request.keepAudio, request.keepVideo, request.selectedTracks
                 )
-                processClipsForMerge(mParams)
+                val copiedAnySamples = processClipsForMerge(mParams)
+                if (!copiedAnySamples) {
+                    throw IOException("No samples found in requested range")
+                }
 
                 if (!muxerWriter.stopAndReleaseSafely()) {
                     muxerWriter = null
@@ -352,7 +355,7 @@ public class MuxingPipeline @Inject constructor(
         return "$index|$mime|$language|$title|$width|$height|$sampleRate|$channels"
     }
 
-    private suspend fun processClipsForMerge(params: LosslessEngineHelper.MergeParams) {
+    private suspend fun processClipsForMerge(params: LosslessEngineHelper.MergeParams): Boolean {
         val init = params.initialPlan
         val hasVideo = init.plan.isVideoTrackMap.values.any { it }
         val hasAudio = init.plan.isVideoTrackMap.values.any { !it }
@@ -365,6 +368,7 @@ public class MuxingPipeline @Inject constructor(
         var maxBuf = init.plan.bufferSize
         var buffer = ByteBuffer.allocateDirect(maxBuf)
         var offUs = 0L
+        var copiedAnySamples = false
 
         for (clip in params.clips) {
             currentCoroutineContext().ensureActive()
@@ -404,10 +408,15 @@ public class MuxingPipeline @Inject constructor(
                 val copyParams = LosslessEngineHelper.CopySegmentsParams(
                     clip, copier, clipTrackInfo, buffer, offUs, gapUs, cPlan.bufferSize
                 )
-                offUs = LosslessEngineHelper.copyClipSegments(copyParams)
+                val copyResult = LosslessEngineHelper.copyClipSegments(copyParams)
+                offUs = copyResult.nextOffsetUs
+                if (copyResult.copiedAnySamples) {
+                    copiedAnySamples = true
+                }
             } finally {
                 ex.release()
             }
         }
+        return copiedAnySamples
     }
 }

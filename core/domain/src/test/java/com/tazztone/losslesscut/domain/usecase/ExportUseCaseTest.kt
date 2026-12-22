@@ -361,4 +361,31 @@ internal class ExportUseCaseTest {
         assertNull(failure.messageKey)
         assertTrue(failure.error.contains("Failed to clean up output: out_1"))
     }
+
+    @Test
+    internal fun `execute mergeSegments excludes fully discarded clips from sourceUris`() = runTest {
+        val keptClip = createDummyClip(
+            uri = "content://test/kept.mp4",
+            segments = listOf(TrimSegment(startMs = 0, endMs = 500, action = SegmentAction.KEEP))
+        )
+        val discardedClip = createDummyClip(
+            uri = "content://test/discarded.mp4",
+            segments = listOf(TrimSegment(startMs = 0, endMs = 500, action = SegmentAction.DISCARD))
+        )
+        val params = ExportUseCase.Params(
+            clips = listOf(keptClip, discardedClip),
+            selectedClipIndex = 0,
+            keepAudio = true,
+            keepVideo = true,
+            rotationOverride = null,
+            mergeSegments = true,
+            deleteOriginalAfterExport = true
+        )
+
+        coEvery { repository.createMediaOutputUri(any(), any()) } returns "merged_output_uri"
+        coEvery { repository.executeLosslessMerge(any(), any(), any(), any(), any(), any()) } returns Result.success("merged_output_uri")
+
+        val success = useCase.execute(params).toList().last() as ExportUseCase.Result.Success
+        assertEquals(listOf("content://test/kept.mp4"), success.sourceUris)
+    }
 }

@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.method.LinkMovementMethod
 import android.util.Log
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -178,11 +180,12 @@ class MainActivity : BaseActivity() {
     private fun showAboutDialog() {
         val message = getString(R.string.about_message, com.tazztone.losslesscut.BuildConfig.VERSION_NAME)
 
-        MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.about_title)
             .setMessage(android.text.Html.fromHtml(message, android.text.Html.FROM_HTML_MODE_COMPACT))
             .setPositiveButton(R.string.ok, null)
             .show()
+        dialog.findViewById<TextView>(android.R.id.message)?.movementMethod = LinkMovementMethod.getInstance()
     }
 
     private fun showSettingsDialog() {
@@ -241,9 +244,14 @@ class MainActivity : BaseActivity() {
         val sessionId = resolvedSessionId(session)
         lifecycleScope.launch {
             val valid = withContext(Dispatchers.IO) { isValidUri(uri) }
-            if (valid) {
-                persistReadPermission(uri)
+            if (!valid) {
+                snackbarHostState.showSnackbar(
+                    message = getString(R.string.session_unavailable),
+                    duration = SnackbarDuration.Short
+                )
+                return@launch
             }
+            persistReadPermission(uri)
             navigateToEditingScreen(listOf(uri), resumeSession = true, sessionId = sessionId)
         }
     }

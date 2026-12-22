@@ -56,7 +56,7 @@
     <string name="snapshot_saved">Snapshot saved: %1$s</string>
     <string name="snapshot_failed">Failed to capture snapshot</string>
     <string name="delete_original_after_export">Delete original clip after export</string>
-    <string name="delete_original_after_export_desc">Permanently removes input media after successful export</string>
+    <string name="delete_original_after_export_desc">Moves input media to Trash after successful export, with system confirmation when supported</string>
     <string name="original_clip_deleted">Original clip moved to Trash</string>
     <string name="original_clip_retained">Export succeeded, but original clip was retained.</string>
     <string name="failed_to_delete_original">Failed to delete original clip: %1$s</string>
@@ -315,4 +315,9 @@
     <string name="export_error_merge_failed">Merge failed: %1$s</string>
     <string name="export_error_unknown">Export failed: %1$s</string>
     <string name="export_error_with_cleanup">%1$s\nFailed to clean up output: %2$s</string>
+    <string name="export_cancelled">Export cancelled.</string>
+    <string name="cancel_export_title">Cancel export?</string>
+    <string name="cancel_export_message">Stopping now will discard any partial output files created during this export.</string>
+    <string name="keep_exporting">Keep exporting</string>
+    <string name="cancel_export">Cancel export</string>
 </resources>

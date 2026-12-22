@@ -245,8 +245,19 @@ class AnalysisCacheImpl @Inject constructor(
 
     private fun pruneInternal() {
         if (!cacheDir.exists()) return
-        val files = cacheDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+        val allFiles = cacheDir.listFiles()?.filter { it.isFile } ?: return
         val now = System.currentTimeMillis()
+        val staleTmpThreshold = now - STALE_TMP_MS
+        val files = mutableListOf<File>()
+        for (file in allFiles) {
+            if (file.name.endsWith(".tmp")) {
+                if (file.lastModified() < staleTmpThreshold) {
+                    file.delete()
+                }
+            } else {
+                files.add(file)
+            }
+        }
         val expiryThreshold = now - (maxAgeDays * MS_PER_DAY)
 
         // 1. Evict expired entries
@@ -302,6 +313,7 @@ class AnalysisCacheImpl @Inject constructor(
         private const val DEFAULT_MAX_SIZE_BYTES = 250L * 1024L * 1024L // 250 MiB
         private const val DEFAULT_MAX_AGE_DAYS = 30
         private const val MS_PER_DAY = 86_400_000L
+        private const val STALE_TMP_MS = 60L * 60L * 1000L // 1 hour
         private const val MAX_WAVEFORM_SAMPLES = 50_000_000
         private const val MAX_FRAME_ANALYSIS_SAMPLES = 1_000_000
     }

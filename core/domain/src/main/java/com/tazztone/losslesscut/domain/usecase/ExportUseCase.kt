@@ -116,7 +116,7 @@ public class ExportUseCase @Inject constructor(
                 params.rotationOverride, params.selectedTracks
             )
 
-            val sourceUris = params.clips.map { it.uri }.distinct()
+            val sourceUris = segments.map { it.uri }.distinct()
             result.fold(
                 onSuccess = {
                     emit(

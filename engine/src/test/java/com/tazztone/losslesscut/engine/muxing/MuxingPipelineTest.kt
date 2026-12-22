@@ -336,6 +336,44 @@ public class MuxingPipelineTest {
         verify { mediaFinalizer.finalizeVideo("content://media/merged_out") }
     }
 
+    @Test
+    public fun executeMergeFailsAndDeletesOutputWhenNoSamplesCopied() = runBlocking {
+        val pfd = createTempPfd()
+        every { contentResolver.openFileDescriptor(any(), "rw") } returns pfd
+
+        val videoFormat = mockk<MediaFormat>(relaxed = true)
+        every { videoFormat.getString(MediaFormat.KEY_MIME) } returns "video/avc"
+        every { videoFormat.containsKey(MediaFormat.KEY_FRAME_RATE) } returns true
+        every { videoFormat.getInteger(MediaFormat.KEY_FRAME_RATE) } returns 30
+
+        every { anyConstructed<MediaExtractor>().trackCount } returns 1
+        every { anyConstructed<MediaExtractor>().getTrackFormat(0) } returns videoFormat
+
+        val mockPlan = SelectedTrackPlan(
+            trackMap = mapOf(0 to 0),
+            isVideoTrackMap = mapOf(0 to true),
+            bufferSize = 4096,
+            hasVideoTrack = true,
+            durationUs = 10000000L
+        )
+        every { inspector.inspect(any(), any(), any(), any(), any()) } returns mockPlan
+        every { inspector.inspectClipForMerge(any(), any(), any(), any(), any()) } returns mockPlan
+
+        coEvery { anyConstructed<ExtractorSampleCopier>().copy(any(), any(), any(), any()) } returns emptyMap()
+        coEvery { anyConstructed<ExtractorSampleCopier>().copy(any(), any(), any(), any(), any()) } returns emptyMap()
+
+        val request = MuxingMergeRequest(
+            outputUri = "content://media/empty_merged_out",
+            clips = listOf(createTestClip())
+        )
+
+        val result = pipeline.executeMerge(request)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is IOException)
+        verify { contentResolver.delete(Uri.parse("content://media/empty_merged_out"), null, null) }
+        verify(exactly = 0) { mediaFinalizer.finalizeVideo(any()) }
+    }
+
     private fun createTestClip(): MediaClip {
         return MediaClip(
             id = UUID.randomUUID(),

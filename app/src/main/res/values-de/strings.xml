@@ -56,7 +56,7 @@
     <string name="snapshot_saved">Snapshot gespeichert: %1$s</string>
     <string name="snapshot_failed">Snapshot fehlgeschlagen</string>
     <string name="delete_original_after_export">Originalen Clip nach dem Export löschen</string>
-    <string name="delete_original_after_export_desc">Eingabemedien nach erfolgreichem Export dauerhaft entfernen</string>
+    <string name="delete_original_after_export_desc">Verschiebt Eingabemedien nach erfolgreichem Export in den Papierkorb (mit Systembestätigung, sofern unterstützt)</string>
     <string name="original_clip_deleted">Originalclip in den Papierkorb verschoben</string>
     <string name="original_clip_retained">Export erfolgreich, aber der Originalclip wurde behalten.</string>
     <string name="failed_to_delete_original">Originalclip konnte nicht gelöscht werden: %1$s</string>
@@ -315,4 +315,9 @@
     <string name="export_error_merge_failed">Zusammenfügen fehlgeschlagen: %1$s</string>
     <string name="export_error_unknown">Export fehlgeschlagen: %1$s</string>
     <string name="export_error_with_cleanup">%1$s\nBereinigung der Ausgabe fehlgeschlagen: %2$s</string>
+    <string name="export_cancelled">Export abgebrochen.</string>
+    <string name="cancel_export_title">Export abbrechen?</string>
+    <string name="cancel_export_message">Wenn du jetzt abbrichst, werden alle bisher erstellten Teildateien dieses Exports verworfen.</string>
+    <string name="keep_exporting">Weiter exportieren</string>
+    <string name="cancel_export">Export abbrechen</string>
 </resources>

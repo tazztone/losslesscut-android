@@ -57,9 +57,11 @@ class StorageUtils @Inject constructor(
 
 
     suspend fun createMediaOutputUri(fileName: String, isAudioOnly: Boolean, suffix: String? = null): Uri? {
-        val baseName = fileName.substringBeforeLast(".")
-        val extension = fileName.substringAfterLast(".", "mp4")
-        val finalFileName = if (suffix != null) "${baseName}${suffix}.${extension}" else fileName
+        val safeInputName = sanitizeFileName(fileName, if (isAudioOnly) "audio.m4a" else "video.mp4")
+        val baseName = safeInputName.substringBeforeLast(".")
+        val extension = safeInputName.substringAfterLast(".", if (isAudioOnly) "m4a" else "mp4")
+        val safeSuffix = suffix?.let { sanitizeFileName(it, "") }
+        val finalFileName = if (!safeSuffix.isNullOrEmpty()) "${baseName}${safeSuffix}.${extension}" else safeInputName
         val mimeType = if (isAudioOnly) "audio/mp4" else "video/mp4"
 
         val customUriString = preferences.customOutputUriFlow.first()
@@ -104,7 +106,7 @@ class StorageUtils @Inject constructor(
             }
         }
 
-        return resolver.insert(collection, contentValues)
+        return safeInsert(resolver, collection, contentValues)
     }
 
     fun finalizeVideo(uri: Uri) {
@@ -132,14 +134,15 @@ class StorageUtils @Inject constructor(
     }
 
     suspend fun createImageOutputUri(fileName: String): Uri? {
+        val safeFileName = sanitizeFileName(fileName, "snapshot.png")
         val customUriString = preferences.customOutputUriFlow.first()
         if (customUriString != null) {
             val customUri = Uri.parse(customUriString)
             val parentDoc = DocumentFile.fromTreeUri(context, customUri)
             if (parentDoc == null || !parentDoc.exists() || !parentDoc.canWrite()) return null
-            val mimeType = if (fileName.endsWith(".jpeg", ignoreCase = true) || fileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"
+            val mimeType = if (safeFileName.endsWith(".jpeg", ignoreCase = true) || safeFileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"
             return try {
-                parentDoc.createFile(mimeType, fileName)?.uri
+                parentDoc.createFile(mimeType, safeFileName)?.uri
             } catch (_: SecurityException) {
                 null
             }
@@ -152,10 +155,10 @@ class StorageUtils @Inject constructor(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         }
 
-        val mimeType = if (fileName.endsWith(".jpeg", ignoreCase = true) || fileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"
+        val mimeType = if (safeFileName.endsWith(".jpeg", ignoreCase = true) || safeFileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"
 
         val newImageDetails = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.DISPLAY_NAME, safeFileName)
             put(MediaStore.Images.Media.MIME_TYPE, mimeType)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/LosslessCut")
@@ -163,7 +166,7 @@ class StorageUtils @Inject constructor(
             }
         }
 
-        return resolver.insert(imageCollection, newImageDetails)
+        return safeInsert(resolver, imageCollection, newImageDetails)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -248,7 +251,7 @@ class StorageUtils @Inject constructor(
                 }
                 if (!removed) {
                     return MediaDeletionResult.Failed(
-                        IOException("Failed to delete URI: $uri"),
+                        IOException("Failed to delete media item from ${uri.authority ?: "storage provider"}"),
                         removedUris.toList(),
                         orderedUris.drop(index)
                     )
@@ -267,5 +270,30 @@ class StorageUtils @Inject constructor(
             }
         }
         return MediaDeletionResult.Success(removedUris)
+    }
+
+    private fun sanitizeFileName(rawName: String, fallback: String): String {
+        val cleaned = rawName
+            .replace(Regex("[/\\\\\\p{Cntrl}:*?\"<>|]"), "_")
+            .replace("..", "_")
+            .trim(' ', '.')
+        return cleaned.ifEmpty { fallback }
+    }
+
+    private fun safeInsert(
+        resolver: android.content.ContentResolver,
+        collection: Uri,
+        values: ContentValues
+    ): Uri? = try {
+        resolver.insert(collection, values)
+    } catch (e: SecurityException) {
+        Log.w("StorageUtils", "No permission to insert into ${collection.authority}", e)
+        null
+    } catch (e: IllegalArgumentException) {
+        Log.w("StorageUtils", "Invalid insert arguments for ${collection.authority}", e)
+        null
+    } catch (e: IllegalStateException) {
+        Log.w("StorageUtils", "MediaStore unavailable for ${collection.authority}", e)
+        null
     }
 }

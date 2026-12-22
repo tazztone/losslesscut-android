@@ -31,6 +31,8 @@ class LosslessEngineImpl @Inject constructor(
         private const val TAG = "LosslessEngine"
         private const val MS_TO_US = 1000L
         private const val MAX_QUALITY = 100
+        private const val MAX_KEYFRAME_COUNT = 50_000
+        private const val MAX_PROBE_SAMPLES = 500_000
     }
 
     override suspend fun getMediaMetadata(uri: String): Result<MediaMetadata> = withContext(engineDispatcher) {
@@ -78,12 +80,14 @@ class LosslessEngineImpl @Inject constructor(
 
             extractor.selectTrack(videoTrackIndex)
             val keyframes = mutableListOf<Long>()
+            var totalSamples = 0
 
-            while (true) {
+            while (keyframes.size < MAX_KEYFRAME_COUNT && totalSamples < MAX_PROBE_SAMPLES) {
                 kotlin.coroutines.coroutineContext.ensureActive()
                 val sampleTime = extractor.sampleTime
                 if (sampleTime < 0) break
 
+                totalSamples++
                 val flags = extractor.sampleFlags
                 if ((flags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
                     keyframes.add(sampleTime / MS_TO_US)
@@ -114,15 +118,18 @@ class LosslessEngineImpl @Inject constructor(
             dataSource.setRetrieverSource(retriever, uri)
             val bitmap = retriever.getFrameAtTime(positionMs * MS_TO_US, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             if (bitmap != null) {
-                val stream = ByteArrayOutputStream()
-                val compressFormat = if (format.equals("PNG", ignoreCase = true)) {
-                    Bitmap.CompressFormat.PNG
-                } else {
-                    Bitmap.CompressFormat.JPEG
+                try {
+                    val stream = ByteArrayOutputStream()
+                    val compressFormat = if (format.equals("PNG", ignoreCase = true)) {
+                        Bitmap.CompressFormat.PNG
+                    } else {
+                        Bitmap.CompressFormat.JPEG
+                    }
+                    val compressed = bitmap.compress(compressFormat, quality.coerceIn(0, MAX_QUALITY), stream)
+                    if (compressed) stream.toByteArray() else null
+                } finally {
+                    bitmap.recycle()
                 }
-                val compressed = bitmap.compress(compressFormat, quality.coerceIn(0, MAX_QUALITY), stream)
-                bitmap.recycle()
-                if (compressed) stream.toByteArray() else null
             } else {
                 null
             }

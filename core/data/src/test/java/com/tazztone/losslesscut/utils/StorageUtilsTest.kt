@@ -138,5 +138,41 @@ class StorageUtilsTest {
             }
         }
     }
+
+    @Test
+    fun testCreateMediaOutputUri_sanitizesPathSeparatorsAndControlChars() = runTest {
+        val capturedValues = slot<android.content.ContentValues>()
+        every {
+            contentResolver.insert(any(), capture(capturedValues))
+        } returns Uri.parse("content://media/external/video/media/42")
+
+        storageUtils.createMediaOutputUri(
+            fileName = "../../evil\u0000name:test?.mp4",
+            isAudioOnly = false,
+            suffix = "/_cut"
+        )
+
+        val displayName = capturedValues.captured.getAsString(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
+        assertTrue("Display name should not contain slashes: $displayName", !displayName.contains("/") && !displayName.contains("\\"))
+        assertTrue("Display name should not contain '..': $displayName", !displayName.contains(".."))
+        assertTrue("Display name should not contain control chars: $displayName", displayName.none { it.isISOControl() })
+        assertTrue("Display name should end with .mp4: $displayName", displayName.endsWith(".mp4"))
+    }
+
+    @Test
+    fun testDeleteOriginalMedia_failureMessageRedactsFullUriPath() = runTest {
+        val uri = Uri.parse("content://com.android.providers.downloads.documents/document/secret_file_id_999")
+        mockkStatic(android.provider.DocumentsContract::class) {
+            every { android.provider.DocumentsContract.isDocumentUri(context, uri) } returns true
+            every { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) } returns false
+
+            val result = storageUtils.deleteOriginalMedia(listOf(uri))
+
+            assertTrue(result is MediaDeletionResult.Failed)
+            val message = (result as MediaDeletionResult.Failed).exception.message.orEmpty()
+            assertTrue("Message should include provider authority", message.contains("com.android.providers.downloads.documents"))
+            assertTrue("Message should not leak raw document ID", !message.contains("secret_file_id_999"))
+        }
+    }
 }
 

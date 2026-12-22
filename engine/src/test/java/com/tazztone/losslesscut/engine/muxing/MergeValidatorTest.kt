@@ -71,4 +71,19 @@ class MergeValidatorTest {
 
         validator.validateTrack("uri", current, expected, "video", required = true)
     }
+
+    @Test
+    fun `validateCodec redacts raw document path while preserving authority`() {
+        val rawUri = "content://com.example.provider/document/secret_doc_123.mp4"
+        val ex = try {
+            validator.validateCodec(rawUri, "video/hevc", "video/avc", "video")
+            null
+        } catch (e: IOException) {
+            e
+        }
+        org.junit.Assert.assertNotNull(ex)
+        val msg = ex!!.message.orEmpty()
+        org.junit.Assert.assertTrue("Expected authority in message: $msg", msg.contains("com.example.provider"))
+        org.junit.Assert.assertFalse("Raw document ID leaked in message: $msg", msg.contains("secret_doc_123"))
+    }
 }

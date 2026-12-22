@@ -21,8 +21,6 @@
     <ID>ImplicitDefaultLocale:EditorFragment.kt$EditorFragment$String.format("%.1fs", minSegment / 1000f)</ID>
     <ID>ImplicitDefaultLocale:EditorFragment.kt$EditorFragment$String.format("%.1fs", padding / 1000f)</ID>
     <ID>ImplicitDefaultLocale:EditorFragment.kt$EditorFragment$String.format("%.2gx", speed)</ID>
-    <ID>ImplicitDefaultLocale:MetadataFragment.kt$MetadataFragment$String.format("%.2gx", speed)</ID>
-    <ID>ImplicitDefaultLocale:RemuxFragment.kt$RemuxFragment$String.format("%.2gx", speed)</ID>
     <ID>LongMethod:AudioWaveformExtractor.kt$AudioWaveformExtractorImpl$override suspend fun extract( uriString: String, bucketCount: Int, onProgress: ((FloatArray) -&gt; Unit)? ): FloatArray?</ID>
     <ID>LongMethod:CustomVideoSeeker.kt$CustomVideoSeeker$@SuppressLint("ClickableViewAccessibility") override fun onTouchEvent(event: MotionEvent): Boolean</ID>
     <ID>LongMethod:CustomVideoSeeker.kt$CustomVideoSeeker$override fun onDraw(canvas: Canvas)</ID>
@@ -112,11 +110,6 @@
     <ID>MagicNumber:ExportUseCase.kt$ExportUseCase$100</ID>
     <ID>MagicNumber:LosslessEngineImpl.kt$LosslessEngineImpl$1000</ID>
     <ID>MagicNumber:MediaClipAdapter.kt$MediaClipAdapter.ClipViewHolder$128</ID>
-    <ID>MagicNumber:MetadataFragment.kt$MetadataFragment$180</ID>
-    <ID>MagicNumber:MetadataFragment.kt$MetadataFragment$270</ID>
-    <ID>MagicNumber:MetadataFragment.kt$MetadataFragment$3</ID>
-    <ID>MagicNumber:MetadataFragment.kt$MetadataFragment$4</ID>
-    <ID>MagicNumber:MetadataFragment.kt$MetadataFragment$90</ID>
     <ID>MagicNumber:PlayerManager.kt$PlayerManager$0.25f</ID>
     <ID>MagicNumber:PlayerManager.kt$PlayerManager$0.5f</ID>
     <ID>MagicNumber:PlayerManager.kt$PlayerManager$10</ID>
@@ -135,8 +128,6 @@
     <ID>MagicNumber:VideoEditingViewModel.kt$VideoEditingViewModel.&lt;no name provided&gt;$0.75f</ID>
     <ID>MagicNumber:VideoEditingViewModel.kt$VideoEditingViewModel.&lt;no name provided&gt;$20</ID>
     <ID>MatchingDeclarationName:AudioWaveformExtractor.kt$AudioWaveformExtractorImpl : AudioWaveformExtractor</ID>
-    <ID>MatchingDeclarationName:LosslessEngine.kt$LosslessEngineImpl : ILosslessEngine</ID>
-
     <ID>MaxLineLength:CustomVideoSeeker.kt$CustomVideoSeeker$(leftDist == bestDist &amp;&amp; touchTimeMs &gt; segment.startMs)</ID>
     <ID>MaxLineLength:CustomVideoSeeker.kt$CustomVideoSeeker$(rightDist == bestDist &amp;&amp; touchTimeMs &lt; segment.endMs)</ID>
     <ID>MaxLineLength:CustomVideoSeeker.kt$CustomVideoSeeker$color = Color.argb(85, Color.red(colorOnSurfaceVariant), Color.green(colorOnSurfaceVariant), Color.blue(colorOnSurfaceVariant))</ID>
@@ -153,13 +144,6 @@
     <ID>MaxLineLength:CustomVideoSeeker.kt$CustomVideoSeeker.SeekerAccessibilityHelper$val newEnd = (segment.endMs + direction * stepMs).coerceIn(segment.startMs + VideoEditingViewModel.MIN_SEGMENT_DURATION_MS, videoDurationMs)</ID>
     <ID>MaxLineLength:CustomVideoSeeker.kt$CustomVideoSeeker.SeekerAccessibilityHelper$val newStart = (segment.startMs + direction * stepMs).coerceIn(0, segment.endMs - VideoEditingViewModel.MIN_SEGMENT_DURATION_MS)</ID>
     <ID>MaxLineLength:CustomVideoSeeker.kt$CustomVideoSeeker.SeekerAccessibilityHelper$val type = context.getString(if (isStart) R.string.accessibility_handle_type_start else R.string.accessibility_handle_type_end)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$holder.binding.ivActionIcon.imageTintList = android.content.res.ColorStateList.valueOf(colorOnPrimaryContainer)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$val colorOnPrimaryContainer = com.google.android.material.color.MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnPrimaryContainer)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$val colorOnSurface = com.google.android.material.color.MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnSurface)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$val colorOnSurfaceVariant = com.google.android.material.color.MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnSurfaceVariant)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$val colorPrimary = com.google.android.material.color.MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorPrimary)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$val colorSurfaceVariant = com.google.android.material.color.MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorSurfaceVariant)</ID>
-    <ID>MaxLineLength:DashboardAdapter.kt$DashboardAdapter$val primaryContainer = com.google.android.material.color.MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorPrimaryContainer)</ID>
     <ID>MaxLineLength:EditorFragment.kt$EditorFragment$(0 until count).map { i -&gt; playerManager.player?.getMediaItemAt(i)?.localConfiguration?.uri }</ID>
     <ID>MaxLineLength:EditorFragment.kt$EditorFragment$Toast.makeText(requireContext(), getString(R.string.error_cannot_exclude_video), Toast.LENGTH_SHORT).show()</ID>
     <ID>MaxLineLength:EditorFragment.kt$EditorFragment$Toast.makeText(requireContext(), state.error.asString(requireContext()), Toast.LENGTH_LONG).show()</ID>
@@ -186,9 +170,7 @@
     <ID>MaxLineLength:LosslessEngineImpl.kt$LosslessEngineImpl$val videoFrameDurationUs = if (videoFps &gt; 0) (MICROSECONDS_IN_SECOND / videoFps).toLong() else VIDEO_FRAME_DURATION_DEFAULT_US</ID>
     <ID>MaxLineLength:LosslessEngineImpl.kt$LosslessEngineImpl$while</ID>
     <ID>MaxLineLength:MediaClipAdapter.kt$MediaClipAdapter.AddViewHolder$androidx.appcompat.widget.TooltipCompat.setTooltipText(itemView, itemView.context.getString(R.string.add_video))</ID>
-    <ID>MaxLineLength:MetadataFragment.kt$MetadataFragment$val finalState = viewModel.uiState.first { it is VideoEditingUiState.Success || it is VideoEditingUiState.Error }</ID>
     <ID>MaxLineLength:PlayerManager.kt$PlayerManager$fun</ID>
-    <ID>MaxLineLength:RemuxFragment.kt$RemuxFragment$val finalState = viewModel.uiState.first { it is VideoEditingUiState.Success || it is VideoEditingUiState.Error }</ID>
     <ID>MaxLineLength:SettingsBottomSheetDialogFragment.kt$SettingsBottomSheetDialogFragment$private</ID>
     <ID>MaxLineLength:StorageUtils.kt$StorageUtils$val mimeType = if (fileName.endsWith(".jpeg", ignoreCase = true) || fileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"</ID>
     <ID>MaxLineLength:VideoEditingRepositoryImpl.kt$VideoEditingRepositoryImpl$)</ID>
@@ -241,7 +223,6 @@
     <ID>UnusedPrivateProperty:CustomVideoSeeker.kt$CustomVideoSeeker$private val maxZoom = 20f</ID>
     <ID>UnusedPrivateProperty:CustomVideoSeeker.kt$CustomVideoSeeker$private val minZoom = 1f</ID>
     <ID>UnusedPrivateProperty:MainActivity.kt$MainActivity$private lateinit var requestPermissionsLauncher: ActivityResultLauncher&lt;Array&lt;String&gt;&gt;</ID>
-    <ID>UnusedPrivateProperty:MetadataFragment.kt$MetadataFragment$val state = viewModel.uiState.value as? VideoEditingUiState.Success ?: run { Toast.makeText(requireContext(), R.string.please_wait, Toast.LENGTH_SHORT).show() return }</ID>
     <ID>UnusedPrivateProperty:ShortcutHandler.kt$ShortcutHandler$private val viewModel: VideoEditingViewModel</ID>
     <ID>VariableNaming:CustomVideoSeeker.kt$CustomVideoSeeker.SeekerAccessibilityHelper$private val VIRTUAL_ID_HANDLE_START = 100</ID>
     <ID>VariableNaming:CustomVideoSeeker.kt$CustomVideoSeeker.SeekerAccessibilityHelper$private val VIRTUAL_ID_PLAYHEAD = 0</ID>

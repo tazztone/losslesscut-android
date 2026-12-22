@@ -12,14 +12,18 @@ data class LoadingOverlayUiState(
     val isVisible: Boolean = false,
     val progress: Int = 0,
     val message: String? = null,
-    val accentColorName: String? = null
+    val accentColorName: String? = null,
+    val canCancelExport: Boolean = false
 )
 
 /**
  * Keeps a single Compose composition mounted inside XML hosts so AnimatedVisibility
  * runs smoothly without calling setContent{} on every editor state emission.
  */
-class LoadingOverlayHost(private val composeView: ComposeView) {
+class LoadingOverlayHost(
+    private val composeView: ComposeView,
+    private val onCancelExport: () -> Unit = {}
+) {
 
     private val state = MutableStateFlow(LoadingOverlayUiState())
 
@@ -34,6 +38,8 @@ class LoadingOverlayHost(private val composeView: ComposeView) {
                     progress = uiState.progress,
                     message = uiState.message,
                     isVisible = uiState.isVisible,
+                    canCancelExport = uiState.canCancelExport,
+                    onCancelExport = onCancelExport,
                     onHidden = {
                         if (!state.value.isVisible && composeView.visibility != View.GONE) {
                             composeView.visibility = View.GONE
@@ -44,12 +50,18 @@ class LoadingOverlayHost(private val composeView: ComposeView) {
         }
     }
 
-    fun show(progress: Int, message: String?, accentColorName: String?) {
+    fun show(
+        progress: Int,
+        message: String?,
+        accentColorName: String?,
+        canCancelExport: Boolean = false
+    ) {
         state.value = LoadingOverlayUiState(
             isVisible = true,
             progress = progress,
             message = message,
-            accentColorName = accentColorName
+            accentColorName = accentColorName,
+            canCancelExport = canCancelExport
         )
         composeView.visibility = View.VISIBLE
     }
@@ -57,7 +69,7 @@ class LoadingOverlayHost(private val composeView: ComposeView) {
     fun hide() {
         val current = state.value
         if (current.isVisible) {
-            state.value = current.copy(isVisible = false)
+            state.value = current.copy(isVisible = false, canCancelExport = false)
         }
     }
 }

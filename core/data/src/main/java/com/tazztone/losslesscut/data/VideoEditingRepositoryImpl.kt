@@ -18,6 +18,7 @@ import com.tazztone.losslesscut.domain.di.IoDispatcher
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import android.provider.OpenableColumns
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -154,8 +155,9 @@ class VideoEditingRepositoryImpl @Inject constructor(
         if (clips.isEmpty()) return@withContext Result.success(Unit)
         try {
             sessionIndexMutex.withLock {
-                val sessionFile = File(sessionsDir, "session_$sessionId.json")
-                val temporaryFile = File(sessionsDir, "session_$sessionId.json.tmp")
+                val sessionFile = resolveSessionFile(sessionId)
+                    ?: return@withContext Result.failure(IllegalArgumentException("Invalid session ID"))
+                val temporaryFile = File(sessionsDir, "${sessionFile.name}.tmp")
                 try {
                     temporaryFile.writeText(json.encodeToString(clips))
                     Files.move(temporaryFile.toPath(), sessionFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
@@ -190,7 +192,7 @@ class VideoEditingRepositoryImpl @Inject constructor(
 
     override suspend fun restoreSession(sessionId: String): SessionRestoreResult? = withContext(ioDispatcher) {
         try {
-            val sessionFile = File(sessionsDir, "session_$sessionId.json")
+            val sessionFile = resolveSessionFile(sessionId) ?: return@withContext null
             if (!sessionFile.exists()) return@withContext null
             
             val jsonText = sessionFile.readText()
@@ -211,7 +213,13 @@ class VideoEditingRepositoryImpl @Inject constructor(
                     async {
                         val isValid = try {
                             val clipUri = Uri.parse(clip.uri)
-                            context.contentResolver.query(clipUri, null, null, null, null)?.use {
+                            context.contentResolver.query(
+                                clipUri,
+                                arrayOf(OpenableColumns.DISPLAY_NAME),
+                                null,
+                                null,
+                                null
+                            )?.use {
                                 it.moveToFirst()
                             } ?: false
                         } catch (e: CancellationException) {
@@ -238,22 +246,23 @@ class VideoEditingRepositoryImpl @Inject constructor(
     }
 
     override suspend fun hasSavedSession(sessionId: String): Boolean = withContext(ioDispatcher) {
-        val sessionFile = File(sessionsDir, "session_$sessionId.json")
-        sessionFile.exists()
+        resolveSessionFile(sessionId)?.exists() == true
     }
 
     override suspend fun listSavedSessions(): List<SessionSummary> = withContext(ioDispatcher) {
         sessionIndexMutex.withLock {
             readSessionIndex()
-                .filter { File(sessionsDir, "session_${normalizedSessionId(it)}.json").exists() }
+                .filter { resolveSessionFile(normalizedSessionId(it))?.exists() == true }
                 .sortedByDescending { it.updatedAtEpochMs }
         }
     }
 
     override suspend fun deleteSession(sessionId: String): Unit = withContext(ioDispatcher) {
         sessionIndexMutex.withLock {
-            File(sessionsDir, "session_$sessionId.json").delete()
-            writeSessionIndex(readSessionIndex().filterNot { normalizedSessionId(it) == sessionId })
+            resolveSessionFile(sessionId)?.delete()
+            if (!writeSessionIndex(readSessionIndex().filterNot { normalizedSessionId(it) == sessionId })) {
+                Log.w("VideoEditingRepositoryImpl", "Failed to update recent session index after delete")
+            }
         }
     }
 
@@ -314,19 +323,27 @@ class VideoEditingRepositoryImpl @Inject constructor(
     private fun writeSessionIndex(sessions: List<SessionSummary>): Boolean {
         val indexFile = File(sessionsDir, SESSION_INDEX_FILE)
         val temporaryFile = File(sessionsDir, "$SESSION_INDEX_FILE.tmp")
-        val result = runCatching {
+        return try {
             temporaryFile.writeText(json.encodeToString(sessions))
-            Files.move(temporaryFile.toPath(), indexFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            try {
+                Files.move(temporaryFile.toPath(), indexFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporaryFile.toPath(), indexFile.toPath(), REPLACE_EXISTING)
+            }
             true
-        }.recoverCatching {
-            Files.move(temporaryFile.toPath(), indexFile.toPath(), REPLACE_EXISTING)
-            true
-        }.onFailure {
-            Log.e("VideoEditingRepositoryImpl", "Failed to write recent session index", it)
-        }.also {
+        } catch (e: Exception) {
+            Log.e("VideoEditingRepositoryImpl", "Failed to write recent session index", e)
+            false
+        } finally {
             if (temporaryFile.exists()) temporaryFile.delete()
         }
-        return result.getOrDefault(false)
+    }
+
+    private fun resolveSessionFile(sessionId: String): File? {
+        if (!SESSION_ID_REGEX.matches(sessionId)) return null
+        val candidate = File(sessionsDir, "session_$sessionId.json")
+        val basePath = sessionsDir.canonicalPath + File.separator
+        return candidate.takeIf { it.canonicalPath.startsWith(basePath) }
     }
 
     private fun normalizedSessionId(summary: SessionSummary): String {
@@ -334,10 +351,15 @@ class VideoEditingRepositoryImpl @Inject constructor(
     }
 
     private fun validateMimeCompatibility(videoMime: String?, audioMime: String?) {
-        val unsupportedAudio = setOf("audio/mpeg", "audio/flac", "audio/vorbis", "audio/ac3", "audio/eac3", "audio/opus")
-        val isAudioUnsupported = audioMime != null && unsupportedAudio.contains(audioMime.lowercase())
-        
-        require(!isAudioUnsupported) {
+        val allowedAudio = setOf(
+            "audio/mp4a-latm",
+            "audio/aac",
+            "audio/mp4",
+            "audio/3gpp",
+            "audio/amr-wb"
+        )
+        val isAudioSupported = audioMime == null || allowedAudio.contains(audioMime.lowercase())
+        require(isAudioSupported) {
             if (videoMime == null) {
                 "Unsupported audio format: $audioMime. Only AAC/M4A is supported for lossless remuxing."
             } else {
@@ -345,10 +367,15 @@ class VideoEditingRepositoryImpl @Inject constructor(
             }
         }
 
-        val unsupportedVideo = setOf("video/x-vnd.on2.vp8", "video/x-vnd.on2.vp9", "video/av01")
-        val isVideoUnsupported = videoMime != null && unsupportedVideo.contains(videoMime.lowercase())
-        
-        require(!isVideoUnsupported) {
+        val allowedVideo = setOf(
+            "video/avc",
+            "video/hevc",
+            "video/3gpp",
+            "video/mp4v-es",
+            "video/mp4"
+        )
+        val isVideoSupported = videoMime == null || allowedVideo.contains(videoMime.lowercase())
+        require(isVideoSupported) {
             "Unsupported video format: $videoMime. Lossless remuxing requires H.264 or H.265."
         }
     }
@@ -356,5 +383,6 @@ class VideoEditingRepositoryImpl @Inject constructor(
     private companion object {
         const val SESSION_INDEX_FILE = "sessions_index.json"
         const val MAX_RECENT_SESSIONS = 5
+        val SESSION_ID_REGEX = Regex("^[A-Za-z0-9_-]+$")
     }
 }

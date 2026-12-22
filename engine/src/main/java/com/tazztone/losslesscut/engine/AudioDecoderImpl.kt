@@ -68,35 +68,53 @@ class AudioDecoderImpl @Inject constructor(
         format: MediaFormat
     ) {
         val info = MediaCodec.BufferInfo()
+        val bufferHolder = BufferHolder()
+        val metadata = DecoderMetadata(
+            durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                format.getLong(MediaFormat.KEY_DURATION)
+            } else {
+                0L
+            },
+            sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            } else {
+                DEFAULT_SAMPLE_RATE
+            },
+            channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else {
+                DEFAULT_CHANNEL_COUNT
+            }
+        )
         var sawInputEOS = false
         var sawOutputEOS = false
         var eosTimeouts = 0
-
-        val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
-            format.getLong(MediaFormat.KEY_DURATION)
-        } else {
-            0L
-        }
-        val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-            format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        } else {
-            DEFAULT_SAMPLE_RATE
-        }
-        val channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-            format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        } else {
-            DEFAULT_CHANNEL_COUNT
-        }
+        var inputStallCount = 0
 
         while (!sawOutputEOS) {
             currentCoroutineContext().ensureActive()
-            if (!sawInputEOS) {
-                sawInputEOS = processInput(extractor, codec)
+            val inputResult = if (!sawInputEOS) {
+                val result = processInput(extractor, codec)
+                if (result == InputResult.EOS) {
+                    sawInputEOS = true
+                }
+                result
+            } else {
+                InputResult.EOS
             }
-            val metadata = DecoderMetadata(durationUs, sampleRate, channelCount)
-            val bufferHolder = BufferHolder()
             val output = processOutput(codec, info, metadata, bufferHolder)
             sawOutputEOS = output.sawOutputEOS
+            if (!sawInputEOS && !sawOutputEOS) {
+                if (inputResult == InputResult.FED_INPUT || output.hadOutput) {
+                    inputStallCount = 0
+                } else {
+                    inputStallCount++
+                    if (inputStallCount >= MAX_INPUT_STALLS) {
+                        Log.w(TAG, "Decoder stalled before EOS; force terminating decode loop")
+                        break
+                    }
+                }
+            }
             if (sawInputEOS && !sawOutputEOS) {
                 eosTimeouts = if (output.hadOutput) 0 else eosTimeouts + 1
                 if (eosTimeouts >= MAX_EOS_TIMEOUTS) {
@@ -108,6 +126,8 @@ class AudioDecoderImpl @Inject constructor(
         }
     }
 
+    private enum class InputResult { FED_INPUT, STALLED, EOS }
+
     private class BufferHolder(var data: ByteArray = ByteArray(0))
 
     private data class DecoderMetadata(
@@ -116,25 +136,26 @@ class AudioDecoderImpl @Inject constructor(
         val channelCount: Int
     )
 
-    private fun processInput(extractor: MediaExtractor, codec: MediaCodec): Boolean {
+    private fun processInput(extractor: MediaExtractor, codec: MediaCodec): InputResult {
         val inIdx = codec.dequeueInputBuffer(TIMEOUT_US)
-        var sawInputEOS = false
-        if (inIdx >= 0) {
-            val buffer = codec.getInputBuffer(inIdx)
-            if (buffer == null) {
-                Log.w(TAG, "Null input buffer at index $inIdx, skipping")
-            } else {
-                val sampleSize = extractor.readSampleData(buffer, 0)
-                if (sampleSize < 0) {
-                    codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                    sawInputEOS = true
-                } else {
-                    codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
-                    extractor.advance()
-                }
-            }
+        if (inIdx < 0) return InputResult.STALLED
+
+        val buffer = codec.getInputBuffer(inIdx)
+        if (buffer == null) {
+            Log.w(TAG, "Null input buffer at index $inIdx, returning empty buffer")
+            codec.queueInputBuffer(inIdx, 0, 0, 0, 0)
+            return InputResult.STALLED
         }
-        return sawInputEOS
+
+        val sampleSize = extractor.readSampleData(buffer, 0)
+        return if (sampleSize < 0) {
+            codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            InputResult.EOS
+        } else {
+            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+            extractor.advance()
+            InputResult.FED_INPUT
+        }
     }
 
     private data class OutputResult(val sawOutputEOS: Boolean, val hadOutput: Boolean)
@@ -226,8 +247,11 @@ class AudioDecoderImpl @Inject constructor(
         if (audioTracks.isEmpty()) return null
         if (targetTrackId == null) return audioTracks.first()
 
-        return audioTracks.firstOrNull { it.index == targetTrackId }
-            ?: audioTracks.first()
+        val matched = audioTracks.firstOrNull { it.index == targetTrackId }
+        if (matched == null) {
+            Log.w(TAG, "Requested audio track $targetTrackId not found")
+        }
+        return matched
     }
 
     private data class TrackInfo(val index: Int, val format: MediaFormat)
@@ -237,6 +261,7 @@ class AudioDecoderImpl @Inject constructor(
         private const val TIMEOUT_US = 5000L
         private const val TIMEOUT_NONE = 0L
         private const val MAX_EOS_TIMEOUTS = 50
+        private const val MAX_INPUT_STALLS = 200
         private const val DEFAULT_SAMPLE_RATE = 44100
         private const val DEFAULT_CHANNEL_COUNT = 2
     }

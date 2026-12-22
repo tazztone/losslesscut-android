@@ -84,8 +84,9 @@ internal object LosslessEngineHelper {
         return matchingEntries.getOrNull(typeIndex)?.value
     }
 
-    suspend fun copyClipSegments(params: CopySegmentsParams): Long {
+    suspend fun copyClipSegments(params: CopySegmentsParams): CopySegmentsResult {
         var currentOffsetUs = params.initialOffsetUs
+        var copiedAnySamples = false
         val trackInfo = params.trackInfo
         val keepSegments = params.clip.segments.filter { it.action == SegmentAction.KEEP }
         
@@ -98,17 +99,21 @@ internal object LosslessEngineHelper {
                 segmentPlan, segment.startMs * MS_TO_US, segment.endMs * MS_TO_US, 
                 params.buffer, currentOffsetUs
             )
-            val lastSampleTimeInSegmentUs = lastSampleTimes.values.maxOrNull() ?: 0L
-            val segmentDurationUs = if (lastSampleTimeInSegmentUs > 0) {
-                lastSampleTimeInSegmentUs 
-            } else {
-                (segment.endMs - segment.startMs) * MS_TO_US
+            if (lastSampleTimes.isNotEmpty()) {
+                copiedAnySamples = true
+                val lastSampleTimeInSegmentUs = lastSampleTimes.values.maxOrNull() ?: 0L
+                val segmentDurationUs = if (lastSampleTimeInSegmentUs > 0) {
+                    lastSampleTimeInSegmentUs
+                } else {
+                    (segment.endMs - segment.startMs) * MS_TO_US
+                }
+                currentOffsetUs += segmentDurationUs + params.gapUs
             }
-            currentOffsetUs += segmentDurationUs + params.gapUs
         }
-        return currentOffsetUs
+        return CopySegmentsResult(currentOffsetUs, copiedAnySamples)
     }
 
+    data class CopySegmentsResult(val nextOffsetUs: Long, val copiedAnySamples: Boolean)
     data class BasicMeta(val duration: Long, val width: Int, val height: Int, val rotation: Int)
     data class TrackData(
         val videoMime: String?, val audioMime: String?, val sampleRate: Int, 

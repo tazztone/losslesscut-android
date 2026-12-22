@@ -182,7 +182,7 @@ fun ExportSuccessScreen(
             onClick = onDoneHome,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .heightIn(min = 48.dp),
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
@@ -338,7 +338,7 @@ private fun MultipleMediaItemsList(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items.forEachIndexed { index, item ->
+        items.forEach { item ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

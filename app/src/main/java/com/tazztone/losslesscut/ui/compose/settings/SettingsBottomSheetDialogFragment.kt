@@ -1,5 +1,6 @@
 package com.tazztone.losslesscut.ui.compose.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -87,8 +88,14 @@ class SettingsBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragment()
                     onClearCache = viewModel::clearCache,
                     onClose = { dismiss() },
                     onOpenUrl = { url ->
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                        val scheme = parsed?.scheme?.lowercase()
+                        if (parsed != null && (scheme == "https" || scheme == "http")) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, parsed))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, R.string.error_open_file, Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     onScrollChanged = { scrollValue -> setSheetDraggable(scrollValue == 0) }

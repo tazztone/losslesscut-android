@@ -102,4 +102,19 @@ class AppPreferencesTest {
         }
         assertEquals(true, threw)
     }
+
+    @Test
+    fun testSetAccentColorValidatesAllowlist() = runTest {
+        preferences.setAccentColor("purple")
+        assertEquals("purple", preferences.accentColorFlow.first())
+
+        val threw = try {
+            preferences.setAccentColor("invalid_color")
+            false
+        } catch (_: IllegalArgumentException) {
+            true
+        }
+        assertEquals(true, threw)
+        assertEquals("purple", preferences.accentColorFlow.first())
+    }
 }

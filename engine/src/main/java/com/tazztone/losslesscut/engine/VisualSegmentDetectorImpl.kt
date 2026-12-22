@@ -89,10 +89,13 @@ class VisualSegmentDetectorImpl @Inject constructor(
             throw e
         } catch (e: MediaCodec.CodecException) {
             Log.e(TAG, "MediaCodec error during visual detection", e)
+            context?.analyses?.clear()
         } catch (e: IllegalStateException) {
             Log.e(TAG, "Illegal state during visual detection", e)
+            context?.analyses?.clear()
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
             Log.e(TAG, "Unexpected error during visual detection", e)
+            context?.analyses?.clear()
         } finally {
             cleanup(codec, extractor)
         }
@@ -154,6 +157,7 @@ class VisualSegmentDetectorImpl @Inject constructor(
     private suspend fun detectLoop(ctx: DetectionContext, estimatedTotal: Int, onProgress: (Int, Int) -> Unit) {
         var processedCount = 0
         var consecutiveEosTimeouts = 0
+        var consecutiveIdleIterations = 0
 
         while (!ctx.sawOutputEOS) {
             kotlin.coroutines.coroutineContext.ensureActive()
@@ -164,6 +168,7 @@ class VisualSegmentDetectorImpl @Inject constructor(
             when {
                 outputBufferIndex >= 0 -> {
                     consecutiveEosTimeouts = 0
+                    consecutiveIdleIterations = 0
                     if (processOutputBufferResult(ctx, outputBufferIndex)) {
                         processedCount++
                         // ponytail: dynamic lower-bound total avoids a second full decode;
@@ -173,7 +178,13 @@ class VisualSegmentDetectorImpl @Inject constructor(
                 }
                 outputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     consecutiveEosTimeouts++
+                    consecutiveIdleIterations++
                     if (shouldTerminateOnEosTimeout(ctx, consecutiveEosTimeouts)) break
+                    if (!ctx.sawInputEOS && consecutiveIdleIterations >= MAX_INPUT_STALLS) {
+                        Log.w(TAG, "Decoder stalled before input EOS; aborting detect loop.")
+                        ctx.analyses.clear()
+                        break
+                    }
                 }
             }
         }
@@ -209,7 +220,12 @@ class VisualSegmentDetectorImpl @Inject constructor(
     private fun feedInput(ctx: DetectionContext): Boolean {
         val inputBufferIndex = ctx.codec.dequeueInputBuffer(TIMEOUT_US)
         if (inputBufferIndex >= 0) {
-            val inputBuffer = ctx.codec.getInputBuffer(inputBufferIndex) ?: return false
+            val inputBuffer = ctx.codec.getInputBuffer(inputBufferIndex)
+            if (inputBuffer == null) {
+                Log.w(TAG, "Null input buffer at index $inputBufferIndex; returning empty buffer")
+                ctx.codec.queueInputBuffer(inputBufferIndex, 0, 0, 0, 0)
+                return false
+            }
             val sampleSize = ctx.extractor.readSampleData(inputBuffer, 0)
             if (sampleSize < 0) {
                 ctx.codec.queueInputBuffer(inputBufferIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -267,6 +283,7 @@ class VisualSegmentDetectorImpl @Inject constructor(
         private const val TAG = "VisualSegmentDetector"
         private const val TIMEOUT_US = 10000L
         private const val MAX_EOS_TIMEOUTS = 50
+        private const val MAX_INPUT_STALLS = 200
         private const val ESTIMATED_FRAME_DURATION_US = 33333L
         private const val DEFAULT_FRAME_DURATION_MS = 33L
         private const val US_PER_MS = 1000L

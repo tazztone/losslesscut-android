@@ -5,12 +5,14 @@ import com.tazztone.losslesscut.data.AppPreferences
 import com.tazztone.losslesscut.domain.repository.IVideoEditingRepository
 import com.tazztone.losslesscut.domain.model.MediaClip
 import com.tazztone.losslesscut.domain.model.TrimSegment
+import com.tazztone.losslesscut.domain.model.UiText
 import com.tazztone.losslesscut.domain.usecase.*
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -359,10 +361,81 @@ public class VideoEditingViewModelTest {
         viewModel.initialize(listOf(Uri.parse(clip.uri)))
         assertTrue(viewModel.uiState.value is VideoEditingUiState.Success)
 
+        val events = mutableListOf<VideoEditingEvent>()
+        val collectJob = launch {
+            viewModel.uiEvents.collect { events.add(it) }
+        }
+
         viewModel.onOriginalClipsDeleted(listOf(Uri.parse(clip.uri)))
+        testScheduler.advanceUntilIdle()
+        collectJob.cancel()
 
         assertTrue(viewModel.uiState.value is VideoEditingUiState.Initial)
         assertFalse(viewModel.isDirty.value)
+        assertTrue(
+            "Expected CloseEditor event when last clip is deleted, got $events",
+            events.any { it is VideoEditingEvent.CloseEditor }
+        )
+    }
+
+    @Test
+    public fun testPendingOriginalDeletion_roundTripsAndClears() = runTest {
+        val viewModel = VideoEditingViewModel(mockRepo, mockPrefs, createUseCases(), testDispatcher)
+        val msUri = Uri.parse("content://media/external/video/media/1")
+        val docUri = Uri.parse("content://com.android.providers.media.documents/document/video%3A1")
+
+        viewModel.setPendingOriginalDeletion(listOf(msUri), listOf(docUri))
+        val consumed = viewModel.consumePendingOriginalDeletion()
+
+        assertNotNull(consumed)
+        assertEquals(listOf(msUri), consumed!!.mediaStoreUris)
+        assertEquals(listOf(docUri), consumed.deferredDocumentUris)
+        assertNull(viewModel.consumePendingOriginalDeletion())
+    }
+
+    @Test
+    public fun testCancelExport_restoresSuccessStateAndEmitsCancelledToast() = runTest {
+        val clip = createMockClip("content://mock/video1.mp4", 10000L)
+        coEvery { mockRepo.createClipFromUri(any()) } returns Result.success(clip)
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        every { mockExportUseCase.execute(any()) } returns kotlinx.coroutines.flow.flow {
+            started.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        val viewModel = VideoEditingViewModel(mockRepo, mockPrefs, createUseCases(), testDispatcher)
+        viewModel.initialize(listOf(Uri.parse(clip.uri)))
+
+        val events = mutableListOf<VideoEditingEvent>()
+        val collectJob = launch {
+            viewModel.uiEvents.collect { events.add(it) }
+        }
+
+        viewModel.exportSegments(
+            ExportSettings(
+                keepAudio = true,
+                keepVideo = true,
+                rotationOverride = null,
+                mergeSegments = false
+            )
+        )
+        started.await()
+        val loadingState = viewModel.uiState.value as? VideoEditingUiState.Loading
+        assertNotNull(loadingState)
+        assertTrue(loadingState!!.isExport)
+
+        viewModel.cancelExport()
+        testScheduler.advanceUntilIdle()
+        collectJob.cancel()
+
+        assertTrue(viewModel.uiState.value is VideoEditingUiState.Success)
+        assertTrue(
+            events.any {
+                it is VideoEditingEvent.ShowToast &&
+                    it.message is UiText.StringResource &&
+                    (it.message as UiText.StringResource).resId == com.tazztone.losslesscut.R.string.export_cancelled
+            }
+        )
     }
 
     @Test

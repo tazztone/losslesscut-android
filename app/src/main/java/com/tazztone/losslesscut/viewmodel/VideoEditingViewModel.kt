@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -94,6 +93,9 @@ class VideoEditingViewModel @Inject constructor(
         com.tazztone.losslesscut.domain.session.EditingSession()
     private var editingSessionId: String = ""
     private var sessionSaveJob: Job? = null
+    @Volatile
+    private var exportJob: Job? = null
+    private var pendingOriginalDeletion: PendingOriginalDeletion? = null
 
     private val currentClips get() = editingSession.currentSnapshot.clips
     private val selectedClipIndex get() = editingSession.currentSnapshot.selectedClipIndex
@@ -109,11 +111,20 @@ class VideoEditingViewModel @Inject constructor(
     val waveformMaxAmplitude: StateFlow<Float> = waveformController.maxAmplitude
     private val stateMutex = Mutex()
     private val isExporting = AtomicBoolean(false)
+    private val sessionGeneration = AtomicLong(0L)
     private val visualRequestGeneration = AtomicLong(0L)
     @Volatile
     private var visualRequestClipId: UUID? = null
     
-    private val keyframeCache = ConcurrentHashMap<String, List<Long>>()
+    private val keyframeCache = object : LinkedHashMap<String, List<Long>>(
+        KEYFRAME_CACHE_INITIAL_CAPACITY,
+        KEYFRAME_CACHE_LOAD_FACTOR,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Long>>?): Boolean {
+            return size > MAX_KEYFRAME_CACHE_ENTRIES
+        }
+    }
     init {
         // Collect reactive state from controllers
         viewModelScope.launch {
@@ -166,14 +177,15 @@ class VideoEditingViewModel @Inject constructor(
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
                 try {
-                    sessionSaveJob?.cancel()
-                    sessionSaveJob = null
+                    sessionGeneration.incrementAndGet()
+                    cancelPendingSessionSaveLocked()
+                    pendingOriginalDeletion = null
                     editingSessionId = sessionId
                     val undoLimit = preferences.undoLimitFlow.first()
                     editingSession = com.tazztone.losslesscut.domain.session.EditingSession(undoLimit)
                     resetInternal()
                     preferences.applyAnalysisCachePolicy()
-                    _uiState.value = VideoEditingUiState.Loading()
+                    _uiState.value = VideoEditingUiState.Loading(isExport = false)
                     val result = useCases.clipManagementUseCase.createClips(uris.map { it.toString() })
                     result.fold(
                         onSuccess = { clips ->
@@ -231,6 +243,7 @@ class VideoEditingViewModel @Inject constructor(
     fun selectClip(index: Int) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 if (index == selectedClipIndex || index !in currentClips.indices) return@withLock
                 invalidateVisualDetection()
                 editingSession.selectClip(index)
@@ -240,11 +253,13 @@ class VideoEditingViewModel @Inject constructor(
     }
 
     fun addClips(uris: List<Uri>) {
+        val generation = sessionGeneration.get()
         viewModelScope.launch(ioDispatcher) {
             val result = useCases.clipManagementUseCase.createClips(uris.map { it.toString() })
             result.fold(
                 onSuccess = { newClips ->
                     stateMutex.withLock {
+                        if (sessionGeneration.get() != generation || isExporting.get()) return@withLock
                         val updated = currentClips + newClips
                         editingSession.updateClipsList(updated, selectedClipIndex)
                         markDirty()
@@ -268,6 +283,7 @@ class VideoEditingViewModel @Inject constructor(
     fun removeClip(index: Int) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 if (currentClips.size <= 1) {
                     _uiEvents.send(
                         VideoEditingEvent.ShowToast(
@@ -292,25 +308,48 @@ class VideoEditingViewModel @Inject constructor(
         }
     }
 
+    fun setPendingOriginalDeletion(mediaStoreUris: List<Uri>, deferredDocumentUris: List<Uri>) {
+        pendingOriginalDeletion = PendingOriginalDeletion(
+            mediaStoreUris = mediaStoreUris,
+            deferredDocumentUris = deferredDocumentUris
+        )
+    }
+
+    fun consumePendingOriginalDeletion(): PendingOriginalDeletion? {
+        val pending = pendingOriginalDeletion
+        pendingOriginalDeletion = null
+        return pending
+    }
+
     fun onOriginalClipsDeleted(deletedUris: List<Uri>) {
         if (deletedUris.isEmpty()) return
         val deletedUriStrings = deletedUris.map { it.toString() }.toSet()
         viewModelScope.launch(ioDispatcher) {
-            stateMutex.withLock {
+            val sessionToDelete = stateMutex.withLock {
                 val remainingClips = currentClips.filterNot { it.uri in deletedUriStrings }
                 if (remainingClips.isEmpty()) {
-                    invalidateVisualDetection()
+                    sessionGeneration.incrementAndGet()
+                    cancelPendingSessionSaveLocked()
+                    pendingOriginalDeletion = null
+                    val oldSessionId = editingSessionId
+                    editingSessionId = ""
+                    resetInternal()
                     editingSession = com.tazztone.losslesscut.domain.session.EditingSession()
-                    _uiState.value = VideoEditingUiState.Initial
-                    _isDirty.value = false
-                    _waveformData.value = null
+                    oldSessionId
                 } else {
                     invalidateVisualDetection()
                     val newIndex = if (selectedClipIndex >= remainingClips.size) remainingClips.size - 1 else selectedClipIndex
                     editingSession.updateClipsList(remainingClips, newIndex)
                     markDirty()
                     loadClipDataInternal(newIndex)
+                    null
                 }
+            }
+            if (sessionToDelete != null) {
+                if (sessionToDelete.isNotEmpty()) {
+                    useCases.sessionUseCase.deleteSession(sessionToDelete)
+                }
+                _uiEvents.send(VideoEditingEvent.CloseEditor)
             }
         }
     }
@@ -319,6 +358,7 @@ class VideoEditingViewModel @Inject constructor(
     fun reorderClips(from: Int, to: Int) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val success = editingSession.reorderClips(from, to)
                 if (success) {
                     markDirty()
@@ -340,6 +380,7 @@ class VideoEditingViewModel @Inject constructor(
     fun splitSegmentAt(positionMs: Long) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val success = editingSession.splitSegmentAt(positionMs)
                 if (!success) {
                     _uiEvents.send(VideoEditingEvent.ShowToast(UiText.StringResource(R.string.error_segment_too_small_split))) 
@@ -354,6 +395,7 @@ class VideoEditingViewModel @Inject constructor(
     fun markSegmentDiscarded(id: UUID) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val success = editingSession.toggleSegmentDiscard(id)
                 if (!success) {
                     _uiEvents.send(
@@ -372,6 +414,7 @@ class VideoEditingViewModel @Inject constructor(
     fun setInPoint(positionMs: Long) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val clip = editingSession.currentSnapshot.selectedClip ?: return@withLock
                 // The export engine is lossless in every mode, so never allow a
                 // boundary before the requested content to reintroduce pre-roll.
@@ -436,6 +479,7 @@ class VideoEditingViewModel @Inject constructor(
     fun setOutPoint(positionMs: Long) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val clip = editingSession.currentSnapshot.selectedClip ?: return@withLock
                 val effectivePos = snapLosslessEnd(positionMs)
 
@@ -497,6 +541,7 @@ class VideoEditingViewModel @Inject constructor(
     ) {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 editingSession.updateSegmentBounds(id, start, end, coalesceHistory = coalesceHistory)
                 updateStateInternal()
             }
@@ -506,8 +551,11 @@ class VideoEditingViewModel @Inject constructor(
     fun commitSegmentBounds() {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 editingSession.finishSegmentBoundsEdit()
-                markDirty()
+                if (editingSession.currentSnapshot.isDirty) {
+                    markDirty()
+                }
                 updateStateInternal()
             }
         }
@@ -516,6 +564,7 @@ class VideoEditingViewModel @Inject constructor(
     fun undo() {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val previousClipId = currentClips.getOrNull(selectedClipIndex)?.id
                 if (editingSession.undo()) {
                     syncDirtyAfterHistoryChange()
@@ -533,6 +582,7 @@ class VideoEditingViewModel @Inject constructor(
     fun redo() {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 val previousClipId = currentClips.getOrNull(selectedClipIndex)?.id
                 if (editingSession.redo()) {
                     syncDirtyAfterHistoryChange()
@@ -551,8 +601,7 @@ class VideoEditingViewModel @Inject constructor(
         if (editingSession.currentSnapshot.isDirty) {
             markDirty()
         } else {
-            sessionSaveJob?.cancel()
-            sessionSaveJob = null
+            cancelPendingSessionSaveLocked()
             _isDirty.value = false
         }
     }
@@ -560,6 +609,7 @@ class VideoEditingViewModel @Inject constructor(
     fun resetClipSegments() {
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
+                if (isExporting.get()) return@withLock
                 invalidateVisualDetection()
                 if (editingSession.resetClipSegments()) {
                     markDirty()
@@ -600,6 +650,8 @@ class VideoEditingViewModel @Inject constructor(
         _sessionExists.value = false
         currentPlaybackSpeed = 1.0f
         isPitchCorrectionEnabled = false
+        currentKeyframes = emptyList()
+        keyframeCache.clear()
         waveformController.clearInternal()
         useCases.segmentDetector.clearCache()
     }
@@ -791,21 +843,19 @@ class VideoEditingViewModel @Inject constructor(
         mode: SilenceDetectionUseCase.DetectionMode = SilenceDetectionUseCase.DetectionMode.DISCARD_RANGES,
         minKeepSegmentDurationMs: Long = 10L
     ) {
-        val ranges = _detectionPreviewRanges.value.toList()
-        val targetClipId = currentClips.getOrNull(selectedClipIndex)?.id
-        if (ranges.isEmpty() || targetClipId == null) return
-
         viewModelScope.launch(ioDispatcher) {
             stateMutex.withLock {
-                val clip = currentClips.getOrNull(selectedClipIndex)?.takeIf { it.id == targetClipId }
-                    ?: return@withLock
-                
+                if (isExporting.get()) return@withLock
+                val ranges = _detectionPreviewRanges.value.toList()
+                val clip = currentClips.getOrNull(selectedClipIndex)
+                if (ranges.isEmpty() || clip == null) return@withLock
+
                 val updatedClip = useCases.silenceDetectionUseCase.applyDetectionRanges(
                     clip, snapDetectionRanges(ranges), minKeepSegmentDurationMs, mode
                 )
-                
+
                 editingSession.applySegments(updatedClip.segments)
-                
+
                 visualRequestGeneration.incrementAndGet()
                 visualRequestClipId = null
                 _detectionPreviewRanges.value = emptyList()
@@ -836,22 +886,40 @@ class VideoEditingViewModel @Inject constructor(
     fun exportSegments(settings: ExportSettings) {
         if (!isExporting.compareAndSet(false, true)) return
 
-        viewModelScope.launch(ioDispatcher) {
+        exportJob = viewModelScope.launch(ioDispatcher) {
             try {
                 val (clips, clipIndex) = stateMutex.withLock {
-                    _uiState.value = VideoEditingUiState.Loading()
+                    _uiState.value = VideoEditingUiState.Loading(isExport = true)
                     currentClips to selectedClipIndex
                 }
 
                 exportController.exportSegments(clips, clipIndex, settings).collect { result ->
                     handleExportResult(result, settings)
                 }
+            } catch (e: CancellationException) {
+                if (viewModelScope.isActive) {
+                    withContext(NonCancellable) {
+                        _uiEvents.send(
+                            VideoEditingEvent.ShowToast(UiText.StringResource(R.string.export_cancelled))
+                        )
+                    }
+                }
+                throw e
             } finally {
                 isExporting.set(false)
-                if (currentCoroutineContext().isActive) {
-                    stateMutex.withLock { updateStateInternal() }
+                exportJob = null
+                if (viewModelScope.isActive) {
+                    withContext(NonCancellable) {
+                        stateMutex.withLock { updateStateInternal() }
+                    }
                 }
             }
+        }
+    }
+
+    fun cancelExport() {
+        if (isExporting.get()) {
+            exportJob?.cancel()
         }
     }
 
@@ -859,8 +927,9 @@ class VideoEditingViewModel @Inject constructor(
         when (result) {
             is ExportUseCase.Result.Progress -> {
                 _uiState.value = VideoEditingUiState.Loading(
-                    result.percentage,
-                    result.messageKey.toUiText(result.message)
+                    progress = result.percentage,
+                    message = result.messageKey.toUiText(result.message),
+                    isExport = true
                 )
             }
             is ExportUseCase.Result.Success -> {
@@ -877,10 +946,14 @@ class VideoEditingViewModel @Inject constructor(
                         sourceUris = result.sourceUris
                     )
                 )
-                editingSession.clearDirty()
-                _isDirty.value = false
-                if (editingSessionId.isNotEmpty()) {
-                    useCases.sessionUseCase.deleteSession(editingSessionId)
+                val sessionToDelete = stateMutex.withLock {
+                    cancelPendingSessionSaveLocked()
+                    editingSession.clearDirty()
+                    _isDirty.value = false
+                    editingSessionId
+                }
+                if (sessionToDelete.isNotEmpty()) {
+                    useCases.sessionUseCase.deleteSession(sessionToDelete)
                 }
                 stateMutex.withLock { updateStateInternal() }
             }
@@ -924,10 +997,20 @@ class VideoEditingViewModel @Inject constructor(
         }
     }
 
-    fun saveSession() {
+    private fun cancelPendingSessionSaveLocked() {
         sessionSaveJob?.cancel()
-        sessionSaveJob = viewModelScope.launch(ioDispatcher) {
-            persistSession()
+        sessionSaveJob = null
+    }
+
+    fun saveSession() {
+        viewModelScope.launch(ioDispatcher) {
+            val job = stateMutex.withLock {
+                cancelPendingSessionSaveLocked()
+                viewModelScope.launch(ioDispatcher) {
+                    persistSession()
+                }.also { sessionSaveJob = it }
+            }
+            job.join()
         }
     }
 
@@ -937,7 +1020,7 @@ class VideoEditingViewModel @Inject constructor(
 
     private fun markDirty() {
         _isDirty.value = true
-        sessionSaveJob?.cancel()
+        cancelPendingSessionSaveLocked()
         sessionSaveJob = viewModelScope.launch(ioDispatcher) {
             delay(SESSION_SAVE_DEBOUNCE_MS)
             persistSession()
@@ -971,7 +1054,10 @@ class VideoEditingViewModel @Inject constructor(
 
     fun discardSession(onComplete: () -> Unit) {
         viewModelScope.launch(ioDispatcher) {
-            val sessionId = stateMutex.withLock { editingSessionId }
+            val sessionId = stateMutex.withLock {
+                cancelPendingSessionSaveLocked()
+                editingSessionId
+            }
             if (sessionId.isNotEmpty()) useCases.sessionUseCase.deleteSession(sessionId)
             withContext(Dispatchers.Main.immediate) {
                 clearDirty()
@@ -992,23 +1078,36 @@ class VideoEditingViewModel @Inject constructor(
     fun restoreSession(sessionId: String) {
         viewModelScope.launch(ioDispatcher) {
             try {
-                stateMutex.withLock {
-                    sessionSaveJob?.cancel()
-                    sessionSaveJob = null
+                val generation = stateMutex.withLock {
+                    if (isExporting.get()) return@launch
+                    cancelPendingSessionSaveLocked()
+                    pendingOriginalDeletion = null
+                    invalidateVisualDetection()
+                    _waveformData.value = null
+                    _rawSilencePreviewRanges.value = null
+                    currentKeyframes = emptyList()
+                    keyframeCache.clear()
+                    waveformController.clearInternal()
+                    useCases.segmentDetector.clearCache()
                     editingSessionId = sessionId
+                    _uiState.value = VideoEditingUiState.Loading(isExport = false)
+                    sessionGeneration.incrementAndGet()
                 }
-                _uiState.value = VideoEditingUiState.Loading()
                 val restoreResult = useCases.sessionUseCase.restoreSession(sessionId)
 
                 if (restoreResult == null || restoreResult.clips.isEmpty()) {
+                    stateMutex.withLock {
+                        if (sessionGeneration.get() != generation) return@launch
+                        updateStateInternal()
+                    }
                     _uiEvents.send(VideoEditingEvent.ShowToast(
                         UiText.StringResource(R.string.error_restore_failed_files_missing)
                     ))
-                    stateMutex.withLock { updateStateInternal() }
                     return@launch
                 }
 
                 stateMutex.withLock {
+                    if (sessionGeneration.get() != generation) return@launch
                     editingSession.setClips(restoreResult.clips, 0)
                     _isDirty.value = false
                     loadClipDataInternal(selectedClipIndex)
@@ -1035,11 +1134,19 @@ class VideoEditingViewModel @Inject constructor(
         }
     }
 
+    data class PendingOriginalDeletion(
+        val mediaStoreUris: List<Uri>,
+        val deferredDocumentUris: List<Uri>
+    )
+
     private companion object {
         private const val NEW_SEGMENT_KEYFRAME_COUNT = 3
         private const val NEW_SEGMENT_KEYFRAME_INDEX = 2
         private const val DEFAULT_NEW_SEGMENT_DURATION_MS = 3000L
         private const val SESSION_SAVE_DEBOUNCE_MS = 500L
+        private const val KEYFRAME_CACHE_INITIAL_CAPACITY = 16
+        private const val KEYFRAME_CACHE_LOAD_FACTOR = 0.75f
+        private const val MAX_KEYFRAME_CACHE_ENTRIES = 16
     }
 
 }

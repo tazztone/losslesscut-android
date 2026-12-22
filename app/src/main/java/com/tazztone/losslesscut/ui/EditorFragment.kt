@@ -65,8 +65,6 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
     @Inject
     lateinit var preferences: AppPreferences
 
-    private var pendingDeleteMediaStoreUris: List<Uri> = emptyList()
-    private var pendingDeleteDeferredUris: List<Uri> = emptyList()
     private var pendingDeletePermissionApproved: Boolean? = null
 
     private val deletePermissionLauncher = registerForActivityResult(
@@ -188,8 +186,8 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
             onSplit = { splitCurrentSegment() },
             onSetIn = { setInPoint() },
             onSetOut = { setOutPoint() },
-            onRestore = { 
-                val uris = activity?.intent?.let { intent ->
+            onRestore = {
+                val rawUris = activity?.intent?.let { intent ->
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                         intent.getParcelableArrayListExtra(VideoEditingActivity.EXTRA_VIDEO_URIS, Uri::class.java)
                     } else {
@@ -197,9 +195,15 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                         intent.getParcelableArrayListExtra(VideoEditingActivity.EXTRA_VIDEO_URIS)
                     }
                 }
-                if (uris != null && uris.isNotEmpty()) {
-                    val sessionId = activity?.intent?.getStringExtra(VideoEditingActivity.EXTRA_SESSION_ID)
-                        ?: HashUtils.sha256(uris[0].toString())
+                val pkg = context?.packageName
+                val uris = rawUris?.filter { it.scheme == "content" && it.authority != pkg }.orEmpty()
+                if (uris.isNotEmpty()) {
+                    val requestedSessionId = activity?.intent?.getStringExtra(VideoEditingActivity.EXTRA_SESSION_ID)
+                    val sessionId = if (requestedSessionId != null && SAFE_SESSION_ID_REGEX.matches(requestedSessionId)) {
+                        requestedSessionId
+                    } else {
+                        HashUtils.sha256(uris[0].toString())
+                    }
                     viewModel.restoreSession(sessionId)
                 }
             }
@@ -214,7 +218,10 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
     }
 
     private fun initializeViews() {
-        loadingOverlayHost = LoadingOverlayHost(binding.loadingScreen.composeLoadingView)
+        loadingOverlayHost = LoadingOverlayHost(
+            composeView = binding.loadingScreen.composeLoadingView,
+            onCancelExport = viewModel::cancelExport
+        )
 
         val addClipsAction = {
             playerManager.player?.pause()
@@ -345,7 +352,8 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                                 loadingOverlayHost.show(
                                     progress = state.progress,
                                     message = state.message?.asString(requireContext()),
-                                    accentColorName = preferences.getAccentColorSync()
+                                    accentColorName = preferences.getAccentColorSync(),
+                                    canCancelExport = state.isExport
                                 )
                             }
                             is VideoEditingUiState.Success -> {
@@ -385,8 +393,10 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                                                 viewModel.onOriginalClipsDeleted(result.removedUris)
                                             }
                                             is MediaDeletionResult.RequiresPermissionPrompt -> {
-                                                pendingDeleteMediaStoreUris = result.mediaStoreUris
-                                                pendingDeleteDeferredUris = result.deferredDocumentUris
+                                                viewModel.setPendingOriginalDeletion(
+                                                    mediaStoreUris = result.mediaStoreUris,
+                                                    deferredDocumentUris = result.deferredDocumentUris
+                                                )
                                                 deletePermissionLauncher.launch(
                                                     IntentSenderRequest.Builder(result.intentSender).build()
                                                 )
@@ -405,6 +415,7 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
 
                             is VideoEditingEvent.DismissHints -> binding.seekerContainer.customVideoSeeker.dismissHints()
                             is VideoEditingEvent.SeekToPosition -> playerManager.seekTo(event.positionMs)
+                            is VideoEditingEvent.CloseEditor -> activity?.finish()
                             else -> {}
                         }
                     }
@@ -421,10 +432,9 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
         val approved = pendingDeletePermissionApproved ?: return
         pendingDeletePermissionApproved = null
 
-        val confirmedByPrompt = if (approved) pendingDeleteMediaStoreUris else emptyList()
-        val deferredUris = pendingDeleteDeferredUris
-        pendingDeleteMediaStoreUris = emptyList()
-        pendingDeleteDeferredUris = emptyList()
+        val pending = viewModel.consumePendingOriginalDeletion() ?: return
+        val confirmedByPrompt = if (approved) pending.mediaStoreUris else emptyList()
+        val deferredUris = pending.deferredDocumentUris
 
         if (!approved) {
             Toast.makeText(requireContext(), R.string.original_clip_retained, Toast.LENGTH_SHORT).show()
@@ -441,8 +451,10 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                     Toast.makeText(requireContext(), R.string.original_clip_deleted, Toast.LENGTH_SHORT).show()
                 }
                 is MediaDeletionResult.RequiresPermissionPrompt -> {
-                    pendingDeleteMediaStoreUris = confirmedByPrompt + deferredResult.mediaStoreUris
-                    pendingDeleteDeferredUris = deferredResult.deferredDocumentUris
+                    viewModel.setPendingOriginalDeletion(
+                        mediaStoreUris = confirmedByPrompt + deferredResult.mediaStoreUris,
+                        deferredDocumentUris = deferredResult.deferredDocumentUris
+                    )
                     pendingDeletePermissionApproved = null
                     deletePermissionLauncher.launch(
                         IntentSenderRequest.Builder(deferredResult.intentSender).build()
@@ -646,5 +658,9 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
         }
         super.onDestroyView()
         _binding = null
+    }
+
+    private companion object {
+        val SAFE_SESSION_ID_REGEX = Regex("^[A-Za-z0-9_-]+$")
     }
 }

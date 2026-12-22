@@ -25,6 +25,7 @@ class VideoEditingActivity : BaseActivity() {
         const val EXTRA_VIDEO_URIS = "com.tazztone.losslesscut.EXTRA_VIDEO_URIS"
         const val EXTRA_RESUME_SESSION = "com.tazztone.losslesscut.EXTRA_RESUME_SESSION"
         const val EXTRA_SESSION_ID = "com.tazztone.losslesscut.EXTRA_SESSION_ID"
+        private val SAFE_SESSION_ID_REGEX = Regex("^[A-Za-z0-9_-]+$")
     }
 
     private val viewModel: VideoEditingViewModel by viewModels()
@@ -35,14 +36,17 @@ class VideoEditingActivity : BaseActivity() {
         binding = ActivityVideoEditingBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val videoUris = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        val rawVideoUris = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableArrayListExtra(EXTRA_VIDEO_URIS, Uri::class.java)
         } else {
             @Suppress("DEPRECATION")
             intent.getParcelableArrayListExtra(EXTRA_VIDEO_URIS)
         }
 
-        if (videoUris.isNullOrEmpty()) {
+        val videoUris = rawVideoUris?.filter {
+            it.scheme == "content" && it.authority != packageName
+        }.orEmpty()
+        if (videoUris.isEmpty()) {
             Toast.makeText(this, getString(R.string.invalid_video_uri), Toast.LENGTH_LONG).show()
             finish()
             return
@@ -50,8 +54,12 @@ class VideoEditingActivity : BaseActivity() {
 
         hideSystemUI()
 
-        val sessionId = intent.getStringExtra(EXTRA_SESSION_ID)
-            ?: HashUtils.sha256(videoUris.first().toString())
+        val requestedSessionId = intent.getStringExtra(EXTRA_SESSION_ID)
+        val sessionId = if (requestedSessionId != null && SAFE_SESSION_ID_REGEX.matches(requestedSessionId)) {
+            requestedSessionId
+        } else {
+            HashUtils.sha256(videoUris.first().toString())
+        }
 
         if (savedInstanceState == null || viewModel.uiState.value is VideoEditingUiState.Initial) {
             if (intent.getBooleanExtra(EXTRA_RESUME_SESSION, false)) {

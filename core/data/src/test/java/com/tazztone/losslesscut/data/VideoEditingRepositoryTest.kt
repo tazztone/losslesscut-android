@@ -275,4 +275,49 @@ class VideoEditingRepositoryTest {
             repository.listSavedSessions().any { it.sessionId == sessionId }
         )
     }
+
+    @Test
+    fun pathTraversalSessionId_isRejectedAcrossSessionOperations() = runTest {
+        val clip = MediaClip(
+            uri = "content://mock/traversal.mp4",
+            fileName = "traversal.mp4",
+            durationMs = 1000L,
+            width = 1920,
+            height = 1080,
+            videoMime = "video/mp4",
+            audioMime = "audio/aac",
+            sampleRate = 44100,
+            channelCount = 2,
+            fps = 30f,
+            rotation = 0,
+            isAudioOnly = false
+        )
+        val traversalId = "../escape"
+
+        assertTrue(repository.saveSession(traversalId, listOf(clip)).isFailure)
+        assertFalse(repository.hasSavedSession(traversalId))
+        assertNull(repository.restoreSession(traversalId))
+        assertFalse(File(context.noBackupFilesDir, "session_escape.json").exists())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun createClipFromUri_unknownVideoCodec_throwsException() = runTest {
+        val uri = "content://mock/unknown_codec.mp4"
+        val meta = com.tazztone.losslesscut.domain.engine.MediaMetadata(
+            durationMs = 1000L,
+            width = 1920,
+            height = 1080,
+            videoMime = "video/x-unknown-codec",
+            audioMime = "audio/aac",
+            sampleRate = 44100,
+            channelCount = 2,
+            fps = 30f,
+            rotation = 0,
+            tracks = emptyList()
+        )
+
+        coEvery { engine.getMediaMetadata(uri) } returns Result.success(meta)
+
+        repository.createClipFromUri(uri)
+    }
 }

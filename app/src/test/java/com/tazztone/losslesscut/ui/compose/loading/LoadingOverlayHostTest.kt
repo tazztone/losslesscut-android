@@ -30,4 +30,19 @@ class LoadingOverlayHostTest {
             composeView.visibility
         )
     }
+
+    @Test
+    fun showWithCancelExportKeepsViewVisibleAndSupportsHide() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val composeView = ComposeView(context).apply { visibility = View.GONE }
+        var cancelled = false
+        val host = LoadingOverlayHost(composeView, onCancelExport = { cancelled = true })
+
+        host.show(progress = 40, message = "Exporting…", accentColorName = "cyan", canCancelExport = true)
+        assertEquals(View.VISIBLE, composeView.visibility)
+        assertEquals(false, cancelled)
+
+        host.hide()
+        assertEquals(View.VISIBLE, composeView.visibility)
+    }
 }

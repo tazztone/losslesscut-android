@@ -103,10 +103,11 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setAccentColor(colorName: String) {
-        sharedPrefs.edit().putString("accent_color", colorName).apply()
+        require(colorName in SUPPORTED_ACCENT_COLORS) { "Unsupported accent color: $colorName" }
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.ACCENT_COLOR] = colorName
         }
+        sharedPrefs.edit().putString("accent_color", colorName).apply()
     }
 
     suspend fun setCustomOutputUri(uri: String?) {
@@ -159,20 +160,22 @@ class AppPreferences @Inject constructor(
         require(capacityMB in MIN_CACHE_CAPACITY_MB..MAX_CACHE_CAPACITY_MB) {
             "Cache capacity must be between $MIN_CACHE_CAPACITY_MB and $MAX_CACHE_CAPACITY_MB MiB"
         }
-        context.dataStore.edit { preferences ->
+        val updated = context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.CACHE_CAPACITY_MB] = capacityMB
         }
-        analysisCache?.updateCachePolicy(capacityMB * BYTES_PER_MIB, cacheRetentionDaysFlow.first())
+        val retentionDays = updated[PreferencesKeys.CACHE_RETENTION_DAYS] ?: DEFAULT_CACHE_RETENTION_DAYS
+        analysisCache?.updateCachePolicy(capacityMB * BYTES_PER_MIB, retentionDays)
     }
 
     suspend fun setCacheRetentionDays(days: Int) {
         require(days in MIN_CACHE_RETENTION_DAYS..MAX_CACHE_RETENTION_DAYS) {
             "Cache retention must be between $MIN_CACHE_RETENTION_DAYS and $MAX_CACHE_RETENTION_DAYS days"
         }
-        context.dataStore.edit { preferences ->
+        val updated = context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.CACHE_RETENTION_DAYS] = days
         }
-        analysisCache?.updateCachePolicy(cacheCapacityMBFlow.first() * BYTES_PER_MIB, days)
+        val capacityMB = updated[PreferencesKeys.CACHE_CAPACITY_MB] ?: DEFAULT_CACHE_CAPACITY_MB
+        analysisCache?.updateCachePolicy(capacityMB * BYTES_PER_MIB, days)
     }
 
     suspend fun applyAnalysisCachePolicy() {
@@ -185,6 +188,7 @@ class AppPreferences @Inject constructor(
     companion object {
         private const val BYTES_PER_MIB = 1024L * 1024L
         val SUPPORTED_LANGUAGES: Set<String> = setOf("system", "en", "de")
+        val SUPPORTED_ACCENT_COLORS: Set<String> = setOf("cyan", "purple", "green", "yellow", "red", "orange")
         const val AUTO_FRAME_STEP = 0
         const val DEFAULT_FRAME_STEP = 5
         const val MIN_FRAME_STEP = 1

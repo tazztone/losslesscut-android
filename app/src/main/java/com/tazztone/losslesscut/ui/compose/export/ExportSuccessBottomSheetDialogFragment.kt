@@ -1,6 +1,7 @@
 package com.tazztone.losslesscut.ui.compose.export
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -20,15 +21,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.tazztone.losslesscut.data.AppPreferences
 import com.tazztone.losslesscut.ui.compose.BaseComposeBottomSheetDialogFragment
 import com.tazztone.losslesscut.R
 import com.tazztone.losslesscut.domain.model.TimeUtils
 import com.tazztone.losslesscut.ui.compose.theme.LosslessCutTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragment() {
@@ -50,8 +55,13 @@ class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragm
         }
     }
 
+    @Inject
+    lateinit var preferences: AppPreferences
+
     private var itemsState by mutableStateOf<List<ExportedMediaItem>>(emptyList())
     private var isAudioOnly: Boolean = false
+    private var metadataLoadJob: Job? = null
+    private var metadataLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,8 +83,9 @@ class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragm
 
     private fun loadMetadata(uriStrings: List<String>) {
         viewLifecycleOwnerLiveData.observe(this) { owner ->
-            if (owner == null) return@observe
-            lifecycleScope.launch {
+            if (owner == null || metadataLoaded) return@observe
+            metadataLoadJob?.cancel()
+            metadataLoadJob = owner.lifecycleScope.launch {
                 val resolvedItems = withContext(Dispatchers.IO) {
                     uriStrings.map { uriStr ->
                         val uri = Uri.parse(uriStr)
@@ -82,6 +93,7 @@ class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragm
                     }
                 }
                 itemsState = resolvedItems
+                metadataLoaded = true
             }
         }
     }
@@ -172,7 +184,10 @@ class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragm
     ): View = ComposeView(requireContext()).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
-            LosslessCutTheme {
+            val accentColorName by preferences.accentColorFlow.collectAsStateWithLifecycle(
+                initialValue = preferences.getAccentColorSync()
+            )
+            LosslessCutTheme(accentColorName = accentColorName) {
                 ExportSuccessScreen(
                     items = itemsState,
                     isAudioOnly = isAudioOnly,
@@ -197,10 +212,15 @@ class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragm
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(getString(R.string.app_name), uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, getString(R.string.share_media_chooser))
-        startActivity(chooser)
+        try {
+            startActivity(chooser)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(requireContext(), R.string.error_open_file, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun shareAllMedia() {
@@ -215,10 +235,19 @@ class ExportSuccessBottomSheetDialogFragment : BaseComposeBottomSheetDialogFragm
         val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = mimeType
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            clipData = ClipData.newRawUri(getString(R.string.app_name), uris.first()).apply {
+                for (i in 1 until uris.size) {
+                    addItem(ClipData.Item(uris[i]))
+                }
+            }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, getString(R.string.share_media_chooser))
-        startActivity(chooser)
+        try {
+            startActivity(chooser)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(requireContext(), R.string.error_open_file, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun openMedia(uri: Uri) {

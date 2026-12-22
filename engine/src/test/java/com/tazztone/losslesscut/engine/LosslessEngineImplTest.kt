@@ -133,4 +133,43 @@ class LosslessEngineImplTest {
         assertTrue(result.isSuccess)
         coVerify { muxingPipeline.executeMerge(any()) }
     }
+
+    @Test
+    fun testCopyClipSegments_emptySegmentDoesNotAdvanceOffset() = runBlocking {
+        val copier = mockk<ExtractorSampleCopier>()
+        coEvery { copier.copy(any(), any(), any(), any(), any()) } returns emptyMap()
+
+        val clip = MediaClip(
+            uri = "content://mock/video.mp4",
+            fileName = "test.mp4",
+            durationMs = 5000L,
+            width = 1920,
+            height = 1080,
+            videoMime = "video/avc",
+            audioMime = null,
+            sampleRate = 0,
+            channelCount = 0,
+            fps = 30f,
+            rotation = 0,
+            isAudioOnly = false,
+            segments = listOf(
+                TrimSegment(startMs = 0L, endMs = 2000L),
+                TrimSegment(startMs = 2000L, endMs = 4000L)
+            )
+        )
+        val result = LosslessEngineHelper.copyClipSegments(
+            LosslessEngineHelper.CopySegmentsParams(
+                clip = clip,
+                copier = copier,
+                trackInfo = LosslessEngineHelper.ClipTrackInfo(mapOf(0 to 0), mapOf(0 to true), 1024),
+                buffer = ByteBuffer.allocate(1024),
+                initialOffsetUs = 500_000L,
+                gapUs = 33_000L,
+                maxBufferSize = 1024
+            )
+        )
+
+        assertEquals(500_000L, result.nextOffsetUs)
+        assertEquals(false, result.copiedAnySamples)
+    }
 }

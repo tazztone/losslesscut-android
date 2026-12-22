@@ -37,12 +37,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,10 +98,20 @@ fun LoadingOverlay(
     message: String?,
     isVisible: Boolean,
     modifier: Modifier = Modifier,
+    canCancelExport: Boolean = false,
+    onCancelExport: () -> Unit = {},
     onHidden: () -> Unit = {}
 ) {
     val transitionState = remember { MutableTransitionState(isVisible) }
     transitionState.targetState = isVisible
+    var showCancelDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isVisible, canCancelExport) {
+        if (!isVisible || !canCancelExport) {
+            showCancelDialog = false
+        }
+    }
+
     val isExitComplete = transitionState.isIdle && !transitionState.currentState && !transitionState.targetState
     LaunchedEffect(isExitComplete) {
         if (isExitComplete) onHidden()
@@ -109,8 +123,11 @@ fun LoadingOverlay(
         exit = fadeOut(animationSpec = tween(250)),
         modifier = modifier
     ) {
-        // Prevent accidental dismiss or navigation during critical media processing
-        BackHandler(enabled = isVisible) {}
+        BackHandler(enabled = isVisible) {
+            if (canCancelExport) {
+                showCancelDialog = true
+            }
+        }
 
         val interactionSource = remember { MutableInteractionSource() }
 
@@ -155,6 +172,32 @@ fun LoadingOverlay(
                     )
                 }
             }
+        }
+
+        if (showCancelDialog && canCancelExport) {
+            AlertDialog(
+                onDismissRequest = { showCancelDialog = false },
+                title = { Text(stringResource(R.string.cancel_export_title)) },
+                text = { Text(stringResource(R.string.cancel_export_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showCancelDialog = false
+                            onCancelExport()
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cancel_export),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCancelDialog = false }) {
+                        Text(stringResource(R.string.keep_exporting))
+                    }
+                }
+            )
         }
     }
 }
@@ -364,7 +407,9 @@ private fun StatusMessageTicker(
             color = OnSurfaceVariant,
             textAlign = textAlign,
             lineHeight = 20.sp,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
     }
 }

@@ -170,4 +170,23 @@ class AnalysisCacheImplTest {
 
         sessionFile.delete()
     }
+
+    @Test
+    fun staleTmpFiles_arePrunedWhileFreshTmpFilesRemain() {
+        val cacheDir = File(context.noBackupFilesDir, "analysis_cache").apply { mkdirs() }
+        val staleTmp = File(cacheDir, "waveform_stale.bin.tmp").apply {
+            writeText("partial")
+            setLastModified(System.currentTimeMillis() - 2 * 60 * 60 * 1000L)
+        }
+        val freshTmp = File(cacheDir, "waveform_fresh.bin.tmp").apply {
+            writeText("writing")
+            setLastModified(System.currentTimeMillis())
+        }
+
+        cache.updateCachePolicy(maxSizeBytes = 250L * 1024L * 1024L, maxAgeDays = 30)
+
+        assertTrue("Stale .tmp file should be deleted", !staleTmp.exists())
+        assertTrue("Fresh .tmp file should be retained", freshTmp.exists())
+        freshTmp.delete()
+    }
 }

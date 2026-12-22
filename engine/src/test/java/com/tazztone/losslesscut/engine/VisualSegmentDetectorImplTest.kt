@@ -303,4 +303,66 @@ class VisualSegmentDetectorImplTest {
         assertTrue(result.isEmpty())
         verify { mockCodec.release() }
     }
+
+    @Test
+    fun `analyze clears partial results when exception occurs mid-stream`() = runBlocking {
+        val format = mockk<MediaFormat>(relaxed = true)
+        every { anyConstructed<MediaExtractor>().trackCount } returns 1
+        every { anyConstructed<MediaExtractor>().getTrackFormat(0) } returns format
+        every { format.getString(MediaFormat.KEY_MIME) } returns "video/avc"
+        every { format.getLong(MediaFormat.KEY_DURATION) } returns 1_000_000L
+        every { format.getInteger(MediaFormat.KEY_WIDTH) } returns 1920
+        every { format.getInteger(MediaFormat.KEY_HEIGHT) } returns 1080
+        every { anyConstructed<MediaExtractor>().selectTrack(0) } returns Unit
+        every { anyConstructed<MediaExtractor>().readSampleData(any(), any()) } returns 100
+        every { anyConstructed<MediaExtractor>().sampleTime } returns 0L
+        every { anyConstructed<MediaExtractor>().advance() } returns true
+        every { anyConstructed<MediaExtractor>().release() } returns Unit
+
+        val mockCodec = mockk<MediaCodec>(relaxed = true)
+        every { MediaCodec.createDecoderByType(any()) } returns mockCodec
+        var inputCalls = 0
+        every { mockCodec.dequeueInputBuffer(any()) } answers {
+            if (inputCalls++ >= 2) throw IllegalStateException("Mid-stream failure")
+            0
+        }
+        every { mockCodec.getInputBuffer(any()) } returns ByteBuffer.allocate(1024)
+        var outputCalls = 0
+        every { mockCodec.dequeueOutputBuffer(any(), any()) } answers {
+            val info = firstArg<MediaCodec.BufferInfo>()
+            if (outputCalls++ == 0) {
+                info.set(0, 100, 0, 0)
+                0
+            } else {
+                MediaCodec.INFO_TRY_AGAIN_LATER
+            }
+        }
+        every { mockCodec.getOutputBuffer(any()) } returns ByteBuffer.allocate(1920 * 1080 * 3 / 2)
+        every { mockCodec.getOutputFormat(any()) } returns format
+
+        val result = detector.analyze("test_uri", 1) { _, _ -> }
+        assertTrue("Partial analyses must be discarded on failure, got $result", result.isEmpty())
+        verify { mockCodec.release() }
+    }
+
+    @Test
+    fun `analyze terminates when decoder stalls before input EOS`() = runBlocking {
+        val format = mockk<MediaFormat>(relaxed = true)
+        every { anyConstructed<MediaExtractor>().trackCount } returns 1
+        every { anyConstructed<MediaExtractor>().getTrackFormat(0) } returns format
+        every { format.getString(MediaFormat.KEY_MIME) } returns "video/avc"
+        every { format.getLong(MediaFormat.KEY_DURATION) } returns 1_000_000L
+        every { anyConstructed<MediaExtractor>().selectTrack(0) } returns Unit
+        every { anyConstructed<MediaExtractor>().release() } returns Unit
+
+        val mockCodec = mockk<MediaCodec>(relaxed = true)
+        every { MediaCodec.createDecoderByType(any()) } returns mockCodec
+        every { mockCodec.dequeueInputBuffer(any()) } returns MediaCodec.INFO_TRY_AGAIN_LATER
+        every { mockCodec.dequeueOutputBuffer(any(), any()) } returns MediaCodec.INFO_TRY_AGAIN_LATER
+
+        val result = detector.analyze("test_uri", 5) { _, _ -> }
+        assertTrue(result.isEmpty())
+        verify { mockCodec.stop() }
+        verify { mockCodec.release() }
+    }
 }

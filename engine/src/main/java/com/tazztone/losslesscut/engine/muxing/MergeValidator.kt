@@ -1,6 +1,7 @@
 package com.tazztone.losslesscut.engine.muxing
 
 import android.media.MediaFormat
+import android.net.Uri
 import java.io.IOException
 import javax.inject.Inject
 
@@ -16,7 +17,9 @@ class MergeValidator @Inject constructor() {
 
     fun validateCodec(clipUri: String, currentMime: String?, expectedMime: String?, trackType: String) {
         if (expectedMime != null && !areMimeTypesCompatible(currentMime, expectedMime)) {
-            throw IOException("Codec mismatch for $trackType: expected $expectedMime, got $currentMime in $clipUri")
+            throw IOException(
+                "Codec mismatch for $trackType: expected $expectedMime, got $currentMime in ${sourceLabel(clipUri)}"
+            )
         }
     }
 
@@ -29,7 +32,7 @@ class MergeValidator @Inject constructor() {
     ) {
         if (!required) return
         if ((current == null) != (expected == null)) {
-            throw IOException("Track presence mismatch for $trackType in $clipUri")
+            throw IOException("Track presence mismatch for $trackType in ${sourceLabel(clipUri)}")
         }
         if (current == null || expected == null) return
 
@@ -71,14 +74,14 @@ class MergeValidator @Inject constructor() {
         val currentHasKey = current.containsKey(key)
         val expectedHasKey = expected.containsKey(key)
         if (currentHasKey != expectedHasKey) {
-            throw IOException("Format key $key mismatch for $trackType in $clipUri")
+            throw IOException("Format key $key mismatch for $trackType in ${sourceLabel(clipUri)}")
         }
         if (!currentHasKey) return
 
         val currentValue = numericValue(current, key)
         val expectedValue = numericValue(expected, key)
         if (kotlin.math.abs(currentValue - expectedValue) > FORMAT_FLOAT_TOLERANCE) {
-            throw IOException("Format key $key mismatch for $trackType in $clipUri")
+            throw IOException("Format key $key mismatch for $trackType in ${sourceLabel(clipUri)}")
         }
     }
 
@@ -101,23 +104,29 @@ class MergeValidator @Inject constructor() {
         val currentHasKey = current.containsKey(key)
         val expectedHasKey = expected.containsKey(key)
         if (currentHasKey != expectedHasKey) {
-            throw IOException("Codec data $key mismatch for $trackType in $clipUri")
+            throw IOException("Codec data $key mismatch for $trackType in ${sourceLabel(clipUri)}")
         }
         if (!currentHasKey) return
 
         val currentBuffer = current.getByteBuffer(key)?.duplicate()
         val expectedBuffer = expected.getByteBuffer(key)?.duplicate()
         if (currentBuffer == null || expectedBuffer == null || currentBuffer.remaining() != expectedBuffer.remaining()) {
-            throw IOException("Codec data $key mismatch for $trackType in $clipUri")
+            throw IOException("Codec data $key mismatch for $trackType in ${sourceLabel(clipUri)}")
         }
         while (currentBuffer.hasRemaining()) {
             if (currentBuffer.get() != expectedBuffer.get()) {
-                throw IOException("Codec data $key mismatch for $trackType in $clipUri")
+                throw IOException("Codec data $key mismatch for $trackType in ${sourceLabel(clipUri)}")
             }
         }
     }
 
     private fun areMimeTypesCompatible(mime1: String?, mime2: String?): Boolean {
         return mime1 != null && mime1.equals(mime2, ignoreCase = true)
+    }
+
+    private fun sourceLabel(clipUri: String): String {
+        return runCatching { Uri.parse(clipUri).authority }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "media source"
     }
 }
