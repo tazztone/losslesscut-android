@@ -15,6 +15,6 @@ import dagger.hilt.android.HiltAndroidApp
 class LosslessCutApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        DynamicColors.applyToActivitiesIfAvailable(this)
+        DynamicColors.applyToActivitiesIfAvailable(this) { _, theme -> theme != 0 }
     }
 }
