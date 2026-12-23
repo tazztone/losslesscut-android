@@ -425,7 +425,7 @@ fun AboutSystemContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = { onOpenUrl("https://github.com/tazztone/lossless-video-cut") },
+                onClick = { onOpenUrl("https://github.com/tazztone/losslesscut-android") },
                 modifier = Modifier.weight(1f)
             ) {
                 Text(

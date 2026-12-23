@@ -14,8 +14,8 @@ Local setup, developer scripts, verification gates, build tooling notes, and rel
 
 ### Building & Running
 ```bash
-git clone https://github.com/tazztone/lossless-video-cut.git
-cd lossless-video-cut
+git clone https://github.com/tazztone/losslesscut-android.git
+cd losslesscut-android
 
 # Build debug APK
 ./gradlew assembleDebug
