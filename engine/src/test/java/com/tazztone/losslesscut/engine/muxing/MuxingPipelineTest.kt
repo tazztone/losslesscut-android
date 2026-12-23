@@ -262,6 +262,8 @@ public class MuxingPipelineTest {
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is IOException)
         verify { contentResolver.delete(Uri.parse("content://media/empty_out"), null, null) }
+        verify(exactly = 0) { anyConstructed<MuxerWriter>().start() }
+        verify(exactly = 0) { anyConstructed<MuxerWriter>().ensureStarted() }
     }
 
     @Test
@@ -372,6 +374,8 @@ public class MuxingPipelineTest {
         assertTrue(result.exceptionOrNull() is IOException)
         verify { contentResolver.delete(Uri.parse("content://media/empty_merged_out"), null, null) }
         verify(exactly = 0) { mediaFinalizer.finalizeVideo(any()) }
+        verify(exactly = 0) { anyConstructed<MuxerWriter>().start() }
+        verify(exactly = 0) { anyConstructed<MuxerWriter>().ensureStarted() }
     }
 
     private fun createTestClip(): MediaClip {

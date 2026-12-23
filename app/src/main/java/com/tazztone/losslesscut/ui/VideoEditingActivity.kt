@@ -43,8 +43,12 @@ class VideoEditingActivity : BaseActivity() {
             intent.getParcelableArrayListExtra(EXTRA_VIDEO_URIS)
         }
 
-        val videoUris = rawVideoUris?.filter {
-            it.scheme == "content" && it.authority != packageName
+        val videoUris = rawVideoUris?.filter { uri ->
+            val authority = uri.authority
+            uri.scheme == "content" &&
+                !authority.isNullOrBlank() &&
+                authority != packageName &&
+                !authority.startsWith("$packageName.")
         }.orEmpty()
         if (videoUris.isEmpty()) {
             Toast.makeText(this, getString(R.string.invalid_video_uri), Toast.LENGTH_LONG).show()

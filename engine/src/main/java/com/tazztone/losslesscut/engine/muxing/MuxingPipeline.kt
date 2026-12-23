@@ -102,7 +102,9 @@ public class MuxingPipeline @Inject constructor(
             if (plan.trackMap.isEmpty()) {
                 Result.failure(IOException("No tracks found"))
             } else {
-                val outcome = runCutPipeline(extractor, muxerWriter, pfd, plan, request)
+                val outcome = runCutPipeline(extractor, muxerWriter, pfd, plan, request) {
+                    muxerWriter = null
+                }
                 if (outcome.muxerReleased) muxerWriter = null
                 // runCutPipeline closes pfd only on the success path.
                 if (outcome.result.isSuccess) {
@@ -140,13 +142,13 @@ public class MuxingPipeline @Inject constructor(
         muxerWriter: MuxerWriter,
         pfd: ParcelFileDescriptor,
         plan: SelectedTrackPlan,
-        request: MuxingCutRequest
+        request: MuxingCutRequest,
+        onMuxerReleased: () -> Unit
     ): CutPipelineOutcome {
         val endUs = resolveCutEndUs(request.endMs, plan.durationUs)
         if (plan.hasVideoTrack && request.rotationOverride != null) {
-            muxerWriter.setOrientationHint(request.rotationOverride)
+            muxerWriter.setOrientationHint(normalizeOrientationHint(request.rotationOverride))
         }
-        muxerWriter.start()
         val copier = ExtractorSampleCopier(extractor, muxerWriter, timeMapper)
         val copiedTracks = copier.copy(
             plan, request.startMs * MS_TO_US, endUs, ByteBuffer.allocateDirect(plan.bufferSize)
@@ -157,7 +159,9 @@ public class MuxingPipeline @Inject constructor(
                 muxerReleased = false
             )
         }
-        if (!muxerWriter.stopAndReleaseSafely()) {
+        val stopped = muxerWriter.stopAndReleaseSafely()
+        onMuxerReleased()
+        if (!stopped) {
             return CutPipelineOutcome(
                 result = Result.failure(IOException("Failed to finalize muxer")),
                 muxerReleased = true
@@ -166,6 +170,14 @@ public class MuxingPipeline @Inject constructor(
         pfd.close()
         finalizeCutMedia(request.outputUri, plan.hasVideoTrack)
         return CutPipelineOutcome(result = Result.success(request.outputUri), muxerReleased = true)
+    }
+
+    private fun normalizeOrientationHint(rawDegrees: Int): Int {
+        val normalized = ((rawDegrees % 360) + 360) % 360
+        return when (normalized) {
+            0, 90, 180, 270 -> normalized
+            else -> throw IllegalArgumentException("Invalid orientation hint: $rawDegrees degrees")
+        }
     }
 
     private fun resolveCutEndUs(endMs: Long, durationUs: Long): Long = when {
@@ -203,10 +215,11 @@ public class MuxingPipeline @Inject constructor(
                 Result.failure(IOException("No tracks found"))
             } else {
                 if (init.plan.hasVideoTrack) {
-                    muxerWriter.setOrientationHint(request.rotationOverride ?: request.clips[0].rotation)
+                    muxerWriter.setOrientationHint(
+                        normalizeOrientationHint(request.rotationOverride ?: request.clips[0].rotation)
+                    )
                 }
 
-                muxerWriter.start()
                 val mParams = LosslessEngineHelper.MergeParams(
                     request.clips, muxerWriter, init, request.keepAudio, request.keepVideo, request.selectedTracks
                 )

@@ -152,6 +152,26 @@ class MuxerWriterTest {
     }
 
     @Test
+    fun `ensureStarted delegates to muxer start only once`() {
+        muxerWriter.ensureStarted()
+        muxerWriter.ensureStarted()
+
+        verify(exactly = 1) { mockMuxer.start() }
+    }
+
+    @Test
+    fun `stopAndRelease is idempotent after stop failure`() {
+        muxerWriter.start()
+        every { mockMuxer.stop() } throws IllegalStateException("Already stopped")
+
+        muxerWriter.stopAndRelease()
+        muxerWriter.stopAndRelease()
+
+        verify(exactly = 1) { mockMuxer.stop() }
+        verify(exactly = 1) { mockMuxer.release() }
+    }
+
+    @Test
     fun `addTrack propagates dolby-vision incompatibility`() {
         val format = mockk<MediaFormat>(relaxed = true)
         every { format.getString(MediaFormat.KEY_MIME) } returns "video/dolby-vision"

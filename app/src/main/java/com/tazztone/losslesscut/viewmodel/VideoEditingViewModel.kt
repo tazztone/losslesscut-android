@@ -187,10 +187,10 @@ class VideoEditingViewModel @Inject constructor(
                     preferences.applyAnalysisCachePolicy()
                     _uiState.value = VideoEditingUiState.Loading(isExport = false)
                     val result = useCases.clipManagementUseCase.createClips(uris.map { it.toString() })
-                    result.fold(
+                    val pendingKeyframes = result.fold(
                         onSuccess = { clips ->
                             editingSession.setClips(clips, 0)
-                            loadClipDataInternal(selectedClipIndex)
+                            prepareClipDataLocked(selectedClipIndex)
                         },
                         onFailure = { e ->
                             _uiState.value = VideoEditingUiState.Error(
@@ -199,8 +199,10 @@ class VideoEditingViewModel @Inject constructor(
                                     e.message ?: UiText.StringResource(R.string.error_unknown)
                                 )
                             )
+                            null
                         }
                     )
+                    pendingKeyframes
                 } catch (e: CancellationException) {
                     throw e
                 } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -210,25 +212,33 @@ class VideoEditingViewModel @Inject constructor(
                             e.message ?: UiText.StringResource(R.string.error_unknown)
                         )
                     )
+                    null
                 }
-            }
+            }?.let { (clip, generation) -> loadKeyframesIfNeeded(clip, generation) }
         }
     }
 
-    private suspend fun loadClipDataInternal(index: Int) {
-        val clip = currentClips.getOrNull(index) ?: return
-        val cacheKey = clip.uri
-        
-        // Atomic check-and-compute to prevent redundant work
-        val kfs = keyframeCache[cacheKey] ?: run {
-            val fetched = repository.getKeyframes(clip.uri)
-            keyframeCache[cacheKey] = fetched
-            fetched
-        }
-        currentKeyframes = kfs
-        
+    private fun prepareClipDataLocked(index: Int): Pair<MediaClip, Long>? {
+        val clip = currentClips.getOrNull(index) ?: return null
+        val cachedKeyframes = keyframeCache[clip.uri]
+        currentKeyframes = cachedKeyframes ?: emptyList()
+
         extractWaveformInternal(clip)
         updateStateInternal()
+
+        return if (cachedKeyframes == null) clip to sessionGeneration.get() else null
+    }
+
+    private suspend fun loadKeyframesIfNeeded(clip: MediaClip, generation: Long) {
+        val fetched = repository.getKeyframes(clip.uri)
+        stateMutex.withLock {
+            if (sessionGeneration.get() != generation) return@withLock
+            keyframeCache[clip.uri] = fetched
+            if (currentClips.getOrNull(selectedClipIndex)?.id == clip.id) {
+                currentKeyframes = fetched
+                updateStateInternal()
+            }
+        }
     }
 
     private fun extractWaveformInternal(clip: MediaClip) {
@@ -242,13 +252,14 @@ class VideoEditingViewModel @Inject constructor(
 
     fun selectClip(index: Int) {
         viewModelScope.launch(ioDispatcher) {
-            stateMutex.withLock {
-                if (isExporting.get()) return@withLock
-                if (index == selectedClipIndex || index !in currentClips.indices) return@withLock
+            val pendingKeyframes = stateMutex.withLock {
+                if (isExporting.get()) return@withLock null
+                if (index == selectedClipIndex || index !in currentClips.indices) return@withLock null
                 invalidateVisualDetection()
                 editingSession.selectClip(index)
-                loadClipDataInternal(selectedClipIndex)
+                prepareClipDataLocked(selectedClipIndex)
             }
+            pendingKeyframes?.let { (clip, generation) -> loadKeyframesIfNeeded(clip, generation) }
         }
     }
 
@@ -282,17 +293,17 @@ class VideoEditingViewModel @Inject constructor(
 
     fun removeClip(index: Int) {
         viewModelScope.launch(ioDispatcher) {
-            stateMutex.withLock {
-                if (isExporting.get()) return@withLock
+            val pendingKeyframes = stateMutex.withLock {
+                if (isExporting.get()) return@withLock null
                 if (currentClips.size <= 1) {
                     _uiEvents.send(
                         VideoEditingEvent.ShowToast(
                             UiText.StringResource(R.string.error_cannot_delete_last)
                         )
                     )
-                    return@withLock
+                    return@withLock null
                 }
-                if (index !in currentClips.indices) return@withLock
+                if (index !in currentClips.indices) return@withLock null
                 invalidateVisualDetection()
                 val newList = currentClips.toMutableList()
                 newList.removeAt(index)
@@ -303,8 +314,9 @@ class VideoEditingViewModel @Inject constructor(
                 }
                 editingSession.updateClipsList(newList, newIndex)
                 markDirty()
-                loadClipDataInternal(selectedClipIndex)
+                prepareClipDataLocked(selectedClipIndex)
             }
+            pendingKeyframes?.let { (clip, generation) -> loadKeyframesIfNeeded(clip, generation) }
         }
     }
 
@@ -325,6 +337,7 @@ class VideoEditingViewModel @Inject constructor(
         if (deletedUris.isEmpty()) return
         val deletedUriStrings = deletedUris.map { it.toString() }.toSet()
         viewModelScope.launch(ioDispatcher) {
+            var pendingKeyframes: Pair<MediaClip, Long>? = null
             val sessionToDelete = stateMutex.withLock {
                 val remainingClips = currentClips.filterNot { it.uri in deletedUriStrings }
                 if (remainingClips.isEmpty()) {
@@ -341,10 +354,11 @@ class VideoEditingViewModel @Inject constructor(
                     val newIndex = if (selectedClipIndex >= remainingClips.size) remainingClips.size - 1 else selectedClipIndex
                     editingSession.updateClipsList(remainingClips, newIndex)
                     markDirty()
-                    loadClipDataInternal(newIndex)
+                    pendingKeyframes = prepareClipDataLocked(newIndex)
                     null
                 }
             }
+            pendingKeyframes?.let { (clip, generation) -> loadKeyframesIfNeeded(clip, generation) }
             if (sessionToDelete != null) {
                 if (sessionToDelete.isNotEmpty()) {
                     useCases.sessionUseCase.deleteSession(sessionToDelete)
@@ -563,37 +577,45 @@ class VideoEditingViewModel @Inject constructor(
 
     fun undo() {
         viewModelScope.launch(ioDispatcher) {
-            stateMutex.withLock {
-                if (isExporting.get()) return@withLock
+            val pendingKeyframes = stateMutex.withLock {
+                if (isExporting.get()) return@withLock null
                 val previousClipId = currentClips.getOrNull(selectedClipIndex)?.id
                 if (editingSession.undo()) {
                     syncDirtyAfterHistoryChange()
                     val newClipId = currentClips.getOrNull(selectedClipIndex)?.id
                     if (newClipId != previousClipId) {
-                        loadClipDataInternal(selectedClipIndex)
+                        prepareClipDataLocked(selectedClipIndex)
                     } else {
                         updateStateInternal()
+                        null
                     }
+                } else {
+                    null
                 }
             }
+            pendingKeyframes?.let { (clip, generation) -> loadKeyframesIfNeeded(clip, generation) }
         }
     }
 
     fun redo() {
         viewModelScope.launch(ioDispatcher) {
-            stateMutex.withLock {
-                if (isExporting.get()) return@withLock
+            val pendingKeyframes = stateMutex.withLock {
+                if (isExporting.get()) return@withLock null
                 val previousClipId = currentClips.getOrNull(selectedClipIndex)?.id
                 if (editingSession.redo()) {
                     syncDirtyAfterHistoryChange()
                     val newClipId = currentClips.getOrNull(selectedClipIndex)?.id
                     if (newClipId != previousClipId) {
-                        loadClipDataInternal(selectedClipIndex)
+                        prepareClipDataLocked(selectedClipIndex)
                     } else {
                         updateStateInternal()
+                        null
                     }
+                } else {
+                    null
                 }
             }
+            pendingKeyframes?.let { (clip, generation) -> loadKeyframesIfNeeded(clip, generation) }
         }
     }
 
@@ -1098,7 +1120,9 @@ class VideoEditingViewModel @Inject constructor(
                 if (restoreResult == null || restoreResult.clips.isEmpty()) {
                     stateMutex.withLock {
                         if (sessionGeneration.get() != generation) return@launch
-                        updateStateInternal()
+                        _uiState.value = VideoEditingUiState.Error(
+                            UiText.StringResource(R.string.error_restore_failed_files_missing)
+                        )
                     }
                     _uiEvents.send(VideoEditingEvent.ShowToast(
                         UiText.StringResource(R.string.error_restore_failed_files_missing)
@@ -1106,12 +1130,13 @@ class VideoEditingViewModel @Inject constructor(
                     return@launch
                 }
 
-                stateMutex.withLock {
+                val pendingKeyframes = stateMutex.withLock {
                     if (sessionGeneration.get() != generation) return@launch
                     editingSession.setClips(restoreResult.clips, 0)
                     _isDirty.value = false
-                    loadClipDataInternal(selectedClipIndex)
+                    prepareClipDataLocked(selectedClipIndex)
                 }
+                pendingKeyframes?.let { (clip, gen) -> loadKeyframesIfNeeded(clip, gen) }
                 val restoredMessage = if (restoreResult.missingUris.isEmpty()) {
                     UiText.StringResource(R.string.session_restored)
                 } else {
@@ -1126,10 +1151,15 @@ class VideoEditingViewModel @Inject constructor(
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                 Log.e("VideoEditingViewModel", "Failed to restore session", e)
-                _uiEvents.send(VideoEditingEvent.ShowToast(
-                    UiText.StringResource(R.string.error_restore_failed, e.message ?: "")
-                ))
-                stateMutex.withLock { updateStateInternal() }
+                val errorText = UiText.StringResource(R.string.error_restore_failed, e.message ?: "")
+                stateMutex.withLock {
+                    if (_uiState.value is VideoEditingUiState.Loading) {
+                        _uiState.value = VideoEditingUiState.Error(errorText)
+                    } else {
+                        updateStateInternal()
+                    }
+                }
+                _uiEvents.send(VideoEditingEvent.ShowToast(errorText))
             }
         }
     }

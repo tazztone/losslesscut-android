@@ -18,7 +18,6 @@ import com.tazztone.losslesscut.domain.di.IoDispatcher
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import android.provider.OpenableColumns
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -213,15 +212,16 @@ class VideoEditingRepositoryImpl @Inject constructor(
                     async {
                         val isValid = try {
                             val clipUri = Uri.parse(clip.uri)
-                            context.contentResolver.query(
-                                clipUri,
-                                arrayOf(OpenableColumns.DISPLAY_NAME),
-                                null,
-                                null,
-                                null
-                            )?.use {
-                                it.moveToFirst()
-                            } ?: false
+                            val authority = clipUri.authority
+                            val isExternalContentUri = clipUri.scheme == "content" &&
+                                !authority.isNullOrBlank() &&
+                                authority != context.packageName &&
+                                !authority.startsWith("${context.packageName}.")
+                            if (!isExternalContentUri) {
+                                false
+                            } else {
+                                context.contentResolver.openFileDescriptor(clipUri, "r")?.use { true } == true
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {

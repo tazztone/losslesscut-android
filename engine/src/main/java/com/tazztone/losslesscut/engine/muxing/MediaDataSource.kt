@@ -21,20 +21,26 @@ class MediaDataSource @Inject constructor(@param:ApplicationContext private val 
             extractor.setDataSource(context, uri, null)
         } catch (e: IOException) {
             Log.e(TAG, "MediaExtractor failed for authority: ${uri.authority}, trying FileDescriptor", e)
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                extractor.setDataSource(pfd.fileDescriptor)
-            } ?: throw IOException("Could not open FileDescriptor", e)
-        } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Invalid URI for MediaExtractor from authority: ${uri.authority}", e)
-            throw e
+            openExtractorViaDescriptor(extractor, uri, e)
+        } catch (e: RuntimeException) {
+            if (e is SecurityException) throw e
+            Log.e(TAG, "MediaExtractor runtime failure for authority: ${uri.authority}, trying FileDescriptor", e)
+            openExtractorViaDescriptor(extractor, uri, e)
         }
+    }
+
+    private fun openExtractorViaDescriptor(extractor: MediaExtractor, uri: Uri, cause: Exception) {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            extractor.setDataSource(pfd.fileDescriptor)
+        } ?: throw IOException("Could not open FileDescriptor", cause)
     }
 
     fun setRetrieverSource(retriever: MediaMetadataRetriever, uriString: String) {
         val uri = Uri.parse(uriString)
         try {
             retriever.setDataSource(context, uri)
-        } catch (e: IllegalArgumentException) {
+        } catch (e: RuntimeException) {
+            if (e is SecurityException) throw e
             Log.e(TAG, "MediaMetadataRetriever failed for authority: ${uri.authority}, trying FileDescriptor", e)
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 retriever.setDataSource(pfd.fileDescriptor)

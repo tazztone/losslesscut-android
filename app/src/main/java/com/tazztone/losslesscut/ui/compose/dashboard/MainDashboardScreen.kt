@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,10 +27,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +53,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.tazztone.losslesscut.BuildConfig
 import com.tazztone.losslesscut.R
 import com.tazztone.losslesscut.domain.model.SessionSummary
+import com.tazztone.losslesscut.sample.SampleMediaType
 import com.tazztone.losslesscut.ui.compose.theme.BadgeBorder
 import com.tazztone.losslesscut.ui.compose.theme.BadgeSurface
 import com.tazztone.losslesscut.ui.compose.theme.CardBorder
@@ -78,6 +83,8 @@ fun MainDashboardScreen(
     onOpenAbout: () -> Unit,
     onResumeSession: (SessionSummary) -> Unit,
     onRemoveSession: (SessionSummary) -> Unit,
+    onLoadSampleMedia: ((SampleMediaType) -> Unit)? = null,
+    loadingSampleType: SampleMediaType? = null,
     modifier: Modifier = Modifier
 ) {
     val backgroundBrush = Brush.verticalGradient(
@@ -114,7 +121,7 @@ fun MainDashboardScreen(
                             border = BorderStroke(1.dp, BadgeBorder)
                         ) {
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
+                                text = stringResource(R.string.app_version_badge, BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Medium
                                 ),
@@ -125,14 +132,20 @@ fun MainDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenAbout) {
+                    IconButton(
+                        onClick = onOpenAbout,
+                        modifier = Modifier.testTag("about_button")
+                    ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_info_24),
                             contentDescription = stringResource(R.string.about_title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("settings_button")
+                    ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_settings_24),
                             contentDescription = stringResource(R.string.settings),
@@ -174,7 +187,11 @@ fun MainDashboardScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        HeroActionCard(onLoadMedia = onLoadMedia)
+                        HeroActionCard(
+                            onLoadMedia = onLoadMedia,
+                            onLoadSampleMedia = onLoadSampleMedia,
+                            loadingSampleType = loadingSampleType
+                        )
                         SupportedFormatsFooter()
                     }
 
@@ -210,7 +227,11 @@ fun MainDashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     item(key = "hero_card") {
-                        HeroActionCard(onLoadMedia = onLoadMedia)
+                        HeroActionCard(
+                            onLoadMedia = onLoadMedia,
+                            onLoadSampleMedia = onLoadSampleMedia,
+                            loadingSampleType = loadingSampleType
+                        )
                     }
 
                     item(key = "formats_explanation") {
@@ -247,6 +268,8 @@ fun MainDashboardScreen(
 @Composable
 private fun HeroActionCard(
     onLoadMedia: () -> Unit,
+    onLoadSampleMedia: ((SampleMediaType) -> Unit)? = null,
+    loadingSampleType: SampleMediaType? = null,
     modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -299,7 +322,8 @@ private fun HeroActionCard(
                 onClick = onLoadMedia,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp),
+                    .heightIn(min = 52.dp)
+                    .testTag("load_media_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = primaryColor,
@@ -323,7 +347,82 @@ private fun HeroActionCard(
                     )
                 )
             }
+
+            if (onLoadSampleMedia != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SampleMediaButton(
+                        label = stringResource(R.string.try_sample_video),
+                        iconRes = R.drawable.ic_play_24,
+                        isLoading = loadingSampleType == SampleMediaType.VIDEO,
+                        enabled = loadingSampleType == null,
+                        testTag = "load_sample_video_button",
+                        onClick = { onLoadSampleMedia(SampleMediaType.VIDEO) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SampleMediaButton(
+                        label = stringResource(R.string.try_sample_audio),
+                        iconRes = R.drawable.ic_audio_24,
+                        isLoading = loadingSampleType == SampleMediaType.AUDIO,
+                        enabled = loadingSampleType == null,
+                        testTag = "load_sample_audio_button",
+                        onClick = { onLoadSampleMedia(SampleMediaType.AUDIO) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SampleMediaButton(
+    label: String,
+    iconRes: Int,
+    isLoading: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.45f))
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = primaryColor
+            )
+        } else {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = primaryColor
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = primaryColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -458,6 +557,7 @@ private fun RecentSessionItem(
         onClick = onResume,
         modifier = modifier
             .fillMaxWidth()
+            .testTag("recent_session_card")
             .semantics {
                 contentDescription = sessionContentDescription
             },
@@ -518,7 +618,10 @@ private fun RecentSessionItem(
                 )
             }
 
-            IconButton(onClick = onRemove) {
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.testTag("remove_session_button")
+            ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_delete_24),
                     contentDescription = stringResource(R.string.remove_session),

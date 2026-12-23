@@ -196,7 +196,13 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
                     }
                 }
                 val pkg = context?.packageName
-                val uris = rawUris?.filter { it.scheme == "content" && it.authority != pkg }.orEmpty()
+                val uris = rawUris?.filter { uri ->
+                    val authority = uri.authority
+                    uri.scheme == "content" &&
+                        !authority.isNullOrBlank() &&
+                        authority != pkg &&
+                        (pkg == null || !authority.startsWith("$pkg."))
+                }.orEmpty()
                 if (uris.isNotEmpty()) {
                     val requestedSessionId = activity?.intent?.getStringExtra(VideoEditingActivity.EXTRA_SESSION_ID)
                     val sessionId = if (requestedSessionId != null && SAFE_SESSION_ID_REGEX.matches(requestedSessionId)) {
@@ -548,7 +554,8 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
         val audioTracks = state.availableTracks.filter { it.isAudio }
         if (audioTracks.size > 1) {
             binding.seekerContainer.btnAudioTrackBadge.visibility = View.VISIBLE
-            binding.seekerContainer.btnAudioTrackBadge.text = "A${state.selectedAudioTrackIndex + 1} ▾"
+            binding.seekerContainer.btnAudioTrackBadge.text =
+                getString(R.string.audio_track_badge, state.selectedAudioTrackIndex + 1)
             binding.seekerContainer.btnAudioTrackBadge.setOnClickListener {
                 showAudioTrackPicker(state, audioTracks)
             }
@@ -566,10 +573,14 @@ class EditorFragment : BaseEditingFragment(R.layout.fragment_editor) {
             val channels = when (track.channelCount) {
                 1 -> getString(R.string.audio_channel_mono)
                 2 -> getString(R.string.audio_channel_stereo)
-                6 -> "5.1"
-                else -> if (track.channelCount > 0) "${track.channelCount}ch" else ""
+                6 -> getString(R.string.audio_channel_surround_51)
+                else -> if (track.channelCount > 0) getString(R.string.track_audio_channels, track.channelCount) else ""
             }
-            val sampleRateKhz = if (track.sampleRate > 0) "${track.sampleRate / 1000} kHz" else ""
+            val sampleRateKhz = if (track.sampleRate > 0) {
+                getString(R.string.audio_sample_rate_khz, track.sampleRate / 1000)
+            } else {
+                ""
+            }
             val details = listOf(codec, channels, sampleRateKhz, track.title, track.language)
                 .filter { !it.isNullOrBlank() }
                 .joinToString(" • ")

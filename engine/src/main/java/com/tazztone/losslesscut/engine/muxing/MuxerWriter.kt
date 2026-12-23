@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 class MuxerWriter(private val muxer: MediaMuxer) {
 
     private var isStarted = false
+    private var isReleased = false
 
     fun addTrack(format: MediaFormat): Int {
         check(!isStarted) { "Cannot add track after muxer started" }
@@ -30,6 +31,12 @@ class MuxerWriter(private val muxer: MediaMuxer) {
         }
     }
 
+    fun ensureStarted() {
+        if (!isStarted) {
+            start()
+        }
+    }
+
     fun writeSampleData(trackIndex: Int, byteBuffer: ByteBuffer, bufferInfo: MediaCodec.BufferInfo) {
         check(isStarted) { "Muxer must be started before writing sample data" }
         muxer.writeSampleData(trackIndex, byteBuffer, bufferInfo)
@@ -40,16 +47,18 @@ class MuxerWriter(private val muxer: MediaMuxer) {
     }
 
     fun stopAndReleaseSafely(): Boolean {
+        if (isReleased) return true
         var success = true
         try {
             if (isStarted) {
-                muxer.stop()
                 isStarted = false
+                muxer.stop()
             }
         } catch (e: IllegalStateException) {
             Log.e(TAG, "Muxer stop failed, likely already stopped or released", e)
             success = false
         } finally {
+            isReleased = true
             try {
                 muxer.release()
             } catch (e: IllegalStateException) {

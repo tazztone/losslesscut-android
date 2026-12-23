@@ -320,4 +320,11 @@
     <string name="cancel_export_message">Wenn du jetzt abbrichst, werden alle bisher erstellten Teildateien dieses Exports verworfen.</string>
     <string name="keep_exporting">Weiter exportieren</string>
     <string name="cancel_export">Export abbrechen</string>
+    <string name="app_version_badge">v%1$s</string>
+    <string name="audio_track_badge">A%1$d ▾</string>
+    <string name="audio_channel_surround_51">5.1</string>
+    <string name="audio_sample_rate_khz">%1$d kHz</string>
+    <string name="try_sample_video">Beispielvideo</string>
+    <string name="try_sample_audio">Beispielaudio</string>
+    <string name="error_sample_media_failed">Beispielmedien konnten nicht geöffnet werden. Bitte erneut versuchen.</string>
 </resources>

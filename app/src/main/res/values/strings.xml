@@ -320,4 +320,11 @@
     <string name="cancel_export_message">Stopping now will discard any partial output files created during this export.</string>
     <string name="keep_exporting">Keep exporting</string>
     <string name="cancel_export">Cancel export</string>
+    <string name="app_version_badge">v%1$s</string>
+    <string name="audio_track_badge">A%1$d ▾</string>
+    <string name="audio_channel_surround_51">5.1</string>
+    <string name="audio_sample_rate_khz">%1$d kHz</string>
+    <string name="try_sample_video">Sample video</string>
+    <string name="try_sample_audio">Sample audio</string>
+    <string name="error_sample_media_failed">Could not open sample media. Please try again.</string>
 </resources>

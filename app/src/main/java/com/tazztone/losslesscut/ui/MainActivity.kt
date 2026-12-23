@@ -28,14 +28,18 @@ import com.tazztone.losslesscut.R
 import com.tazztone.losslesscut.domain.model.HashUtils
 import com.tazztone.losslesscut.domain.model.SessionSummary
 import com.tazztone.losslesscut.domain.usecase.SessionUseCase
+import com.tazztone.losslesscut.sample.SampleMediaProvider
+import com.tazztone.losslesscut.sample.SampleMediaType
 import com.tazztone.losslesscut.ui.compose.dashboard.MainDashboardScreen
 import com.tazztone.losslesscut.ui.compose.settings.SettingsBottomSheetDialogFragment
 import com.tazztone.losslesscut.ui.compose.theme.LosslessCutTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @OptIn(UnstableApi::class)
@@ -46,6 +50,7 @@ class MainActivity : BaseActivity() {
     lateinit var sessionUseCase: SessionUseCase
 
     private var recentSessions by mutableStateOf<List<SessionSummary>>(emptyList())
+    private var loadingSampleType by mutableStateOf<SampleMediaType?>(null)
     private val snackbarHostState = SnackbarHostState()
     private var pendingDeleteJob: Job? = null
     private var pendingDeleteSessionId: String? = null
@@ -81,7 +86,9 @@ class MainActivity : BaseActivity() {
                     onOpenSettings = ::showSettingsDialog,
                     onOpenAbout = ::showAboutDialog,
                     onResumeSession = ::resumeSession,
-                    onRemoveSession = ::removeSession
+                    onRemoveSession = ::removeSession,
+                    onLoadSampleMedia = if (SampleMediaProvider.isAvailable) ::loadSampleMedia else null,
+                    loadingSampleType = loadingSampleType
                 )
             }
         }
@@ -93,6 +100,11 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         loadRecentSessions()
+    }
+
+    override fun onStop() {
+        flushPendingDelete()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -157,8 +169,8 @@ class MainActivity : BaseActivity() {
 
     private fun isValidContentUri(uri: Uri): Boolean {
         val authority = uri.authority
-        if (authority == packageName) {
-            Log.w("Security", "Blocked URI with internal authority: $authority")
+        if (authority.isNullOrBlank() || authority == packageName || authority.startsWith("$packageName.")) {
+            Log.w("Security", "Blocked URI with internal or invalid authority: $authority")
             return false
         }
         return try {
@@ -195,6 +207,34 @@ class MainActivity : BaseActivity() {
     private fun selectMedia() {
         Log.d("MediaSelection", "Launching unified media selector")
         selectMediaLauncher.launch(arrayOf("video/*", "audio/*"))
+    }
+
+    private fun loadSampleMedia(type: SampleMediaType) {
+        if (loadingSampleType != null) return
+        loadingSampleType = type
+        lifecycleScope.launch {
+            try {
+                val sampleUri = withTimeoutOrNull(SAMPLE_MEDIA_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) {
+                        SampleMediaProvider.getOrCreateSampleMedia(applicationContext, type)?.takeIf(::isValidUri)
+                    }
+                }
+                if (sampleUri != null) {
+                    navigateToEditingScreen(listOf(sampleUri))
+                } else {
+                    snackbarHostState.showSnackbar(
+                        message = getString(R.string.error_sample_media_failed),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+            } finally {
+                loadingSampleType = null
+            }
+        }
+    }
+
+    private companion object {
+        const val SAMPLE_MEDIA_TIMEOUT_MS = 10_000L
     }
 
     private fun navigateToEditingScreen(
@@ -256,6 +296,16 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    private fun flushPendingDelete() {
+        val pendingId = pendingDeleteSessionId ?: return
+        pendingDeleteJob?.cancel()
+        pendingDeleteJob = null
+        pendingDeleteSessionId = null
+        lifecycleScope.launch(NonCancellable) {
+            sessionUseCase.deleteSession(pendingId)
+        }
+    }
+
     private fun removeSession(session: SessionSummary) {
         val targetId = resolvedSessionId(session)
         // Flush any previously pending deletion so rapid double-deletes never resurrect earlier entries
@@ -264,7 +314,7 @@ class MainActivity : BaseActivity() {
         pendingDeleteJob = null
         pendingDeleteSessionId = null
         if (priorPendingId != null && priorPendingId != targetId) {
-            lifecycleScope.launch {
+            lifecycleScope.launch(NonCancellable) {
                 sessionUseCase.deleteSession(priorPendingId)
             }
         }

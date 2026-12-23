@@ -128,6 +128,7 @@ class ExtractorSampleCopier(
         }
         bufferInfo.flags = flags
 
+        muxerWriter.ensureStarted()
         muxerWriter.writeSampleData(muxerTrack, buffer, bufferInfo)
     }
 }
