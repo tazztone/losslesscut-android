@@ -209,26 +209,7 @@ class VideoEditingRepositoryImpl @Inject constructor(
             
             kotlinx.coroutines.coroutineScope {
                 val restored = restoredClips.map { clip ->
-                    async {
-                        val isValid = try {
-                            val clipUri = Uri.parse(clip.uri)
-                            val authority = clipUri.authority
-                            val isExternalContentUri = clipUri.scheme == "content" &&
-                                !authority.isNullOrBlank() &&
-                                authority != context.packageName &&
-                                !authority.startsWith("${context.packageName}.")
-                            if (!isExternalContentUri) {
-                                false
-                            } else {
-                                context.contentResolver.openFileDescriptor(clipUri, "r")?.use { true } == true
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            false
-                        }
-                        if (isValid) clip else null
-                    }
+                    async { if (isClipUriAccessible(clip.uri)) clip else null }
                 }.awaitAll()
                 SessionRestoreResult(
                     clips = restored.filterNotNull(),
@@ -243,6 +224,21 @@ class VideoEditingRepositoryImpl @Inject constructor(
             Log.e("VideoEditingRepositoryImpl", "Failed to restore session", e)
             null
         }
+    }
+
+    private fun isClipUriAccessible(uriString: String): Boolean = try {
+        val clipUri = Uri.parse(uriString)
+        val authority = clipUri.authority
+        val isExternalContentUri = clipUri.scheme == "content" &&
+            !authority.isNullOrBlank() &&
+            authority != context.packageName &&
+            !authority.startsWith("${context.packageName}.")
+        isExternalContentUri && context.contentResolver.openFileDescriptor(clipUri, "r")?.use { true } == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        Log.d("VideoEditingRepositoryImpl", "Clip URI inaccessible for restore", e)
+        false
     }
 
     override suspend fun hasSavedSession(sessionId: String): Boolean = withContext(ioDispatcher) {

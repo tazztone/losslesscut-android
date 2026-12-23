@@ -158,8 +158,9 @@ class VisualSegmentDetectorImpl @Inject constructor(
         var processedCount = 0
         var consecutiveEosTimeouts = 0
         var consecutiveIdleIterations = 0
+        var aborted = false
 
-        while (!ctx.sawOutputEOS) {
+        while (!ctx.sawOutputEOS && !aborted) {
             kotlin.coroutines.coroutineContext.ensureActive()
 
             if (!ctx.sawInputEOS) ctx.sawInputEOS = feedInput(ctx)
@@ -179,11 +180,12 @@ class VisualSegmentDetectorImpl @Inject constructor(
                 outputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     consecutiveEosTimeouts++
                     consecutiveIdleIterations++
-                    if (shouldTerminateOnEosTimeout(ctx, consecutiveEosTimeouts)) break
-                    if (!ctx.sawInputEOS && consecutiveIdleIterations >= MAX_INPUT_STALLS) {
+                    if (shouldTerminateOnEosTimeout(ctx, consecutiveEosTimeouts)) {
+                        aborted = true
+                    } else if (!ctx.sawInputEOS && consecutiveIdleIterations >= MAX_INPUT_STALLS) {
                         Log.w(TAG, "Decoder stalled before input EOS; aborting detect loop.")
                         ctx.analyses.clear()
-                        break
+                        aborted = true
                     }
                 }
             }

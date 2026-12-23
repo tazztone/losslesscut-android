@@ -19,11 +19,13 @@ class MediaDataSource @Inject constructor(@param:ApplicationContext private val 
         val uri = Uri.parse(uriString)
         try {
             extractor.setDataSource(context, uri, null)
+        } catch (e: SecurityException) {
+            throw e
         } catch (e: IOException) {
             Log.e(TAG, "MediaExtractor failed for authority: ${uri.authority}, trying FileDescriptor", e)
             openExtractorViaDescriptor(extractor, uri, e)
-        } catch (e: RuntimeException) {
-            if (e is SecurityException) throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+            // OEM extractors can throw arbitrary RuntimeExceptions for SAF URIs; fall back to FD.
             Log.e(TAG, "MediaExtractor runtime failure for authority: ${uri.authority}, trying FileDescriptor", e)
             openExtractorViaDescriptor(extractor, uri, e)
         }
@@ -39,8 +41,10 @@ class MediaDataSource @Inject constructor(@param:ApplicationContext private val 
         val uri = Uri.parse(uriString)
         try {
             retriever.setDataSource(context, uri)
-        } catch (e: RuntimeException) {
-            if (e is SecurityException) throw e
+        } catch (e: SecurityException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+            // MediaMetadataRetriever throws IllegalArgumentException or native RuntimeException on SAF URIs.
             Log.e(TAG, "MediaMetadataRetriever failed for authority: ${uri.authority}, trying FileDescriptor", e)
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 retriever.setDataSource(pfd.fileDescriptor)

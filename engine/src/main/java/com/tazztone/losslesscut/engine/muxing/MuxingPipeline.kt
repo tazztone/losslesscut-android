@@ -62,6 +62,11 @@ public class MuxingPipeline @Inject constructor(
         private const val MS_TO_US = 1000L
         private const val DEFAULT_FPS = 30f
         private const val AUDIO_SAMPLE_RATE_44100 = 44100
+        private const val FULL_CIRCLE_DEGREES = 360
+        private const val ROTATION_0 = 0
+        private const val ROTATION_90 = 90
+        private const val ROTATION_180 = 180
+        private const val ROTATION_270 = 270
 
         public fun getVideoFps(format: MediaFormat): Float {
             return if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
@@ -102,7 +107,9 @@ public class MuxingPipeline @Inject constructor(
             if (plan.trackMap.isEmpty()) {
                 Result.failure(IOException("No tracks found"))
             } else {
-                val outcome = runCutPipeline(extractor, muxerWriter, pfd, plan, request) {
+                val outcome = runCutPipeline(
+                    CutPipelineContext(extractor, muxerWriter, pfd, plan, request)
+                ) {
                     muxerWriter = null
                 }
                 if (outcome.muxerReleased) muxerWriter = null
@@ -137,21 +144,25 @@ public class MuxingPipeline @Inject constructor(
         val muxerReleased: Boolean
     )
 
+    private data class CutPipelineContext(
+        val extractor: MediaExtractor,
+        val muxerWriter: MuxerWriter,
+        val pfd: ParcelFileDescriptor,
+        val plan: SelectedTrackPlan,
+        val request: MuxingCutRequest
+    )
+
     private suspend fun runCutPipeline(
-        extractor: MediaExtractor,
-        muxerWriter: MuxerWriter,
-        pfd: ParcelFileDescriptor,
-        plan: SelectedTrackPlan,
-        request: MuxingCutRequest,
+        ctx: CutPipelineContext,
         onMuxerReleased: () -> Unit
     ): CutPipelineOutcome {
-        val endUs = resolveCutEndUs(request.endMs, plan.durationUs)
-        if (plan.hasVideoTrack && request.rotationOverride != null) {
-            muxerWriter.setOrientationHint(normalizeOrientationHint(request.rotationOverride))
+        val endUs = resolveCutEndUs(ctx.request.endMs, ctx.plan.durationUs)
+        if (ctx.plan.hasVideoTrack && ctx.request.rotationOverride != null) {
+            ctx.muxerWriter.setOrientationHint(normalizeOrientationHint(ctx.request.rotationOverride))
         }
-        val copier = ExtractorSampleCopier(extractor, muxerWriter, timeMapper)
+        val copier = ExtractorSampleCopier(ctx.extractor, ctx.muxerWriter, timeMapper)
         val copiedTracks = copier.copy(
-            plan, request.startMs * MS_TO_US, endUs, ByteBuffer.allocateDirect(plan.bufferSize)
+            ctx.plan, ctx.request.startMs * MS_TO_US, endUs, ByteBuffer.allocateDirect(ctx.plan.bufferSize)
         )
         if (copiedTracks.isEmpty()) {
             return CutPipelineOutcome(
@@ -159,7 +170,7 @@ public class MuxingPipeline @Inject constructor(
                 muxerReleased = false
             )
         }
-        val stopped = muxerWriter.stopAndReleaseSafely()
+        val stopped = ctx.muxerWriter.stopAndReleaseSafely()
         onMuxerReleased()
         if (!stopped) {
             return CutPipelineOutcome(
@@ -167,15 +178,15 @@ public class MuxingPipeline @Inject constructor(
                 muxerReleased = true
             )
         }
-        pfd.close()
-        finalizeCutMedia(request.outputUri, plan.hasVideoTrack)
-        return CutPipelineOutcome(result = Result.success(request.outputUri), muxerReleased = true)
+        ctx.pfd.close()
+        finalizeCutMedia(ctx.request.outputUri, ctx.plan.hasVideoTrack)
+        return CutPipelineOutcome(result = Result.success(ctx.request.outputUri), muxerReleased = true)
     }
 
     private fun normalizeOrientationHint(rawDegrees: Int): Int {
-        val normalized = ((rawDegrees % 360) + 360) % 360
+        val normalized = ((rawDegrees % FULL_CIRCLE_DEGREES) + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
         return when (normalized) {
-            0, 90, 180, 270 -> normalized
+            ROTATION_0, ROTATION_90, ROTATION_180, ROTATION_270 -> normalized
             else -> throw IllegalArgumentException("Invalid orientation hint: $rawDegrees degrees")
         }
     }
@@ -208,42 +219,13 @@ public class MuxingPipeline @Inject constructor(
                 ?: return Result.failure(IOException("Failed to open PFD"))
             muxerWriter = MuxerWriter(MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4))
 
-            val init = initializeMuxerForMerge(
-                request.clips[0], muxerWriter, request.keepAudio, request.keepVideo, request.selectedTracks
-            )
-            if (init.plan.trackMap.isEmpty()) {
-                Result.failure(IOException("No tracks found"))
-            } else {
-                if (init.plan.hasVideoTrack) {
-                    muxerWriter.setOrientationHint(
-                        normalizeOrientationHint(request.rotationOverride ?: request.clips[0].rotation)
-                    )
-                }
-
-                val mParams = LosslessEngineHelper.MergeParams(
-                    request.clips, muxerWriter, init, request.keepAudio, request.keepVideo, request.selectedTracks
-                )
-                val copiedAnySamples = processClipsForMerge(mParams)
-                if (!copiedAnySamples) {
-                    throw IOException("No samples found in requested range")
-                }
-
-                if (!muxerWriter.stopAndReleaseSafely()) {
-                    muxerWriter = null
-                    throw IOException("Failed to finalize muxer")
-                }
-                muxerWriter = null
-                pfd.close()
+            val outcome = runMergePipeline(request, muxerWriter, pfd) { muxerWriter = null }
+            if (outcome.muxerReleased) muxerWriter = null
+            if (outcome.result.isSuccess) {
                 pfd = null
-
-                if (init.plan.hasVideoTrack) {
-                    mediaFinalizer.finalizeVideo(request.outputUri)
-                } else {
-                    mediaFinalizer.finalizeAudio(request.outputUri)
-                }
                 success = true
-                Result.success(request.outputUri)
             }
+            outcome.result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -260,6 +242,42 @@ public class MuxingPipeline @Inject constructor(
             }
         }
         return mergeResult
+    }
+
+    private suspend fun runMergePipeline(
+        request: MuxingMergeRequest,
+        muxerWriter: MuxerWriter,
+        pfd: ParcelFileDescriptor,
+        onMuxerReleased: () -> Unit
+    ): CutPipelineOutcome {
+        val init = initializeMuxerForMerge(
+            request.clips[0], muxerWriter, request.keepAudio, request.keepVideo, request.selectedTracks
+        )
+        if (init.plan.trackMap.isEmpty()) {
+            return CutPipelineOutcome(Result.failure(IOException("No tracks found")), muxerReleased = false)
+        }
+        if (init.plan.hasVideoTrack) {
+            muxerWriter.setOrientationHint(
+                normalizeOrientationHint(request.rotationOverride ?: request.clips[0].rotation)
+            )
+        }
+        val mParams = LosslessEngineHelper.MergeParams(
+            request.clips, muxerWriter, init, request.keepAudio, request.keepVideo, request.selectedTracks
+        )
+        if (!processClipsForMerge(mParams)) {
+            return CutPipelineOutcome(
+                Result.failure(IOException("No samples found in requested range")),
+                muxerReleased = false
+            )
+        }
+        val stopped = muxerWriter.stopAndReleaseSafely()
+        onMuxerReleased()
+        if (!stopped) {
+            return CutPipelineOutcome(Result.failure(IOException("Failed to finalize muxer")), muxerReleased = true)
+        }
+        pfd.close()
+        finalizeCutMedia(request.outputUri, init.plan.hasVideoTrack)
+        return CutPipelineOutcome(Result.success(request.outputUri), muxerReleased = true)
     }
 
     private suspend fun initializeMuxerForMerge(
@@ -378,58 +396,52 @@ public class MuxingPipeline @Inject constructor(
             hasAudio = hasAudio,
             hasVideo = hasVideo
         )
-        var maxBuf = init.plan.bufferSize
-        var buffer = ByteBuffer.allocateDirect(maxBuf)
-        var offUs = 0L
+        val mergeState = MergeBufferState(ByteBuffer.allocateDirect(init.plan.bufferSize), init.plan.bufferSize, 0L)
         var copiedAnySamples = false
 
         for (clip in params.clips) {
             currentCoroutineContext().ensureActive()
-            val ex = MediaExtractor()
-            try {
-                dataSource.setExtractorSource(ex, clip.uri)
-                val layout = readSelectedTrackLayout(
-                    ex, params.keepAudio, params.keepVideo, params.selectedTracks
-                )
-                if (layout != init.expectedTrackLayout) {
-                    throw IOException("Selected track layout differs between clips")
-                }
-                val cPlan = inspector.inspectClipForMerge(ex, init, params.keepAudio, params.keepVideo, params.selectedTracks)
-                val trackInfo = readTracksForInitialPlan(ex, params.selectedTracks)
-                mergeValidator.validateTrack(
-                    clip.uri,
-                    trackInfo.videoFormat,
-                    init.expectedVideoFormat,
-                    "video",
-                    params.keepVideo
-                )
-                mergeValidator.validateTrack(
-                    clip.uri,
-                    trackInfo.audioFormat,
-                    init.expectedAudioFormat,
-                    "audio",
-                    params.keepAudio
-                )
-                if (cPlan.bufferSize > maxBuf) {
-                    maxBuf = cPlan.bufferSize
-                    buffer = ByteBuffer.allocateDirect(maxBuf)
-                }
-                val copier = ExtractorSampleCopier(ex, params.muxerWriter, timeMapper)
-                val clipTrackInfo = LosslessEngineHelper.ClipTrackInfo(
-                    cPlan.trackMap, cPlan.isVideoTrackMap, cPlan.bufferSize
-                )
-                val copyParams = LosslessEngineHelper.CopySegmentsParams(
-                    clip, copier, clipTrackInfo, buffer, offUs, gapUs, cPlan.bufferSize
-                )
-                val copyResult = LosslessEngineHelper.copyClipSegments(copyParams)
-                offUs = copyResult.nextOffsetUs
-                if (copyResult.copiedAnySamples) {
-                    copiedAnySamples = true
-                }
-            } finally {
-                ex.release()
+            if (mergeSingleClip(clip, params, mergeState, gapUs)) {
+                copiedAnySamples = true
             }
         }
         return copiedAnySamples
+    }
+
+    private class MergeBufferState(var buffer: ByteBuffer, var maxBuf: Int, var offUs: Long)
+
+    private suspend fun mergeSingleClip(
+        clip: MediaClip,
+        params: LosslessEngineHelper.MergeParams,
+        state: MergeBufferState,
+        gapUs: Long
+    ): Boolean {
+        val init = params.initialPlan
+        val ex = MediaExtractor()
+        return try {
+            dataSource.setExtractorSource(ex, clip.uri)
+            val layout = readSelectedTrackLayout(ex, params.keepAudio, params.keepVideo, params.selectedTracks)
+            if (layout != init.expectedTrackLayout) {
+                throw IOException("Selected track layout differs between clips")
+            }
+            val cPlan = inspector.inspectClipForMerge(ex, init, params.keepAudio, params.keepVideo, params.selectedTracks)
+            val trackInfo = readTracksForInitialPlan(ex, params.selectedTracks)
+            mergeValidator.validateTrack(clip.uri, trackInfo.videoFormat, init.expectedVideoFormat, "video", params.keepVideo)
+            mergeValidator.validateTrack(clip.uri, trackInfo.audioFormat, init.expectedAudioFormat, "audio", params.keepAudio)
+            if (cPlan.bufferSize > state.maxBuf) {
+                state.maxBuf = cPlan.bufferSize
+                state.buffer = ByteBuffer.allocateDirect(state.maxBuf)
+            }
+            val copier = ExtractorSampleCopier(ex, params.muxerWriter, timeMapper)
+            val clipTrackInfo = LosslessEngineHelper.ClipTrackInfo(cPlan.trackMap, cPlan.isVideoTrackMap, cPlan.bufferSize)
+            val copyParams = LosslessEngineHelper.CopySegmentsParams(
+                clip, copier, clipTrackInfo, state.buffer, state.offUs, gapUs, cPlan.bufferSize
+            )
+            val copyResult = LosslessEngineHelper.copyClipSegments(copyParams)
+            state.offUs = copyResult.nextOffsetUs
+            copyResult.copiedAnySamples
+        } finally {
+            ex.release()
+        }
     }
 }

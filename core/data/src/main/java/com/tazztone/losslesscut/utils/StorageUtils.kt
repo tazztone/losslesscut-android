@@ -57,40 +57,15 @@ class StorageUtils @Inject constructor(
 
 
     suspend fun createMediaOutputUri(fileName: String, isAudioOnly: Boolean, suffix: String? = null): Uri? {
-        val safeInputName = sanitizeFileName(fileName, if (isAudioOnly) "audio.m4a" else "video.mp4")
-        val baseName = safeInputName.substringBeforeLast(".")
-        val extension = safeInputName.substringAfterLast(".", if (isAudioOnly) "m4a" else "mp4")
-        val safeSuffix = suffix?.let { sanitizeFileName(it, "") }
-        val finalFileName = if (!safeSuffix.isNullOrEmpty()) "${baseName}${safeSuffix}.${extension}" else safeInputName
+        val finalFileName = buildOutputFileName(fileName, isAudioOnly, suffix)
         val mimeType = if (isAudioOnly) "audio/mp4" else "video/mp4"
 
         val customUriString = preferences.customOutputUriFlow.first()
         if (customUriString != null) {
-            val customUri = Uri.parse(customUriString)
-            val parentDoc = DocumentFile.fromTreeUri(context, customUri)
-            if (parentDoc == null || !parentDoc.exists() || !parentDoc.canWrite()) return null
-            return try {
-                parentDoc.createFile(mimeType, finalFileName)?.uri
-            } catch (_: SecurityException) {
-                null
-            }
+            return createDocumentFileUri(customUriString, mimeType, finalFileName)
         }
 
-        val resolver = context.contentResolver
-        val collection = if (isAudioOnly) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            }
-        } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            }
-        }
-
+        val collection = mediaStoreCollection(isAudioOnly)
         val relativePath = if (isAudioOnly) {
             Environment.DIRECTORY_MUSIC + "/LosslessCut"
         } else {
@@ -106,8 +81,44 @@ class StorageUtils @Inject constructor(
             }
         }
 
-        return safeInsert(resolver, collection, contentValues)
+        return safeInsert(context.contentResolver, collection, contentValues)
     }
+
+    private fun buildOutputFileName(fileName: String, isAudioOnly: Boolean, suffix: String?): String {
+        val defaultName = if (isAudioOnly) "audio.m4a" else "video.mp4"
+        val defaultExt = if (isAudioOnly) "m4a" else "mp4"
+        val safeInputName = sanitizeFileName(fileName, defaultName)
+        val baseName = safeInputName.substringBeforeLast(".")
+        val extension = safeInputName.substringAfterLast(".", defaultExt)
+        val safeSuffix = suffix?.let { sanitizeFileName(it, "") }
+        return if (!safeSuffix.isNullOrEmpty()) "${baseName}${safeSuffix}.${extension}" else safeInputName
+    }
+
+    private fun mediaStoreCollection(isAudioOnly: Boolean): Uri = when {
+        isAudioOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        isAudioOnly -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        else -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    }
+
+    private fun createDocumentFileUri(customUriString: String, mimeType: String, fileName: String): Uri? {
+        val parentDoc = DocumentFile.fromTreeUri(context, Uri.parse(customUriString))
+        if (parentDoc == null || !parentDoc.exists() || !parentDoc.canWrite()) return null
+        return try {
+            parentDoc.createFile(mimeType, fileName)?.uri
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    private fun imageMimeType(fileName: String): String =
+        if (fileName.endsWith(".jpeg", ignoreCase = true) || fileName.endsWith(".jpg", ignoreCase = true)) {
+            "image/jpeg"
+        } else {
+            "image/png"
+        }
 
     fun finalizeVideo(uri: Uri) {
         finalizeMedia(uri)
@@ -135,17 +146,10 @@ class StorageUtils @Inject constructor(
 
     suspend fun createImageOutputUri(fileName: String): Uri? {
         val safeFileName = sanitizeFileName(fileName, "snapshot.png")
+        val mimeType = imageMimeType(safeFileName)
         val customUriString = preferences.customOutputUriFlow.first()
         if (customUriString != null) {
-            val customUri = Uri.parse(customUriString)
-            val parentDoc = DocumentFile.fromTreeUri(context, customUri)
-            if (parentDoc == null || !parentDoc.exists() || !parentDoc.canWrite()) return null
-            val mimeType = if (safeFileName.endsWith(".jpeg", ignoreCase = true) || safeFileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"
-            return try {
-                parentDoc.createFile(mimeType, safeFileName)?.uri
-            } catch (_: SecurityException) {
-                null
-            }
+            return createDocumentFileUri(customUriString, mimeType, safeFileName)
         }
 
         val resolver = context.contentResolver
@@ -154,8 +158,6 @@ class StorageUtils @Inject constructor(
         } else {
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         }
-
-        val mimeType = if (safeFileName.endsWith(".jpeg", ignoreCase = true) || safeFileName.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/png"
 
         val newImageDetails = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, safeFileName)

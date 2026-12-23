@@ -433,60 +433,42 @@ class VideoEditingViewModel @Inject constructor(
                 // The export engine is lossless in every mode, so never allow a
                 // boundary before the requested content to reintroduce pre-roll.
                 val effectivePos = snapLosslessStart(positionMs).coerceIn(0L, clip.durationMs)
-
-                val containingSeg = clip.segments.find { effectivePos >= it.startMs && effectivePos < it.endMs }
-                if (containingSeg != null) {
-                    editingSession.selectSegment(containingSeg.id)
-                    editingSession.updateSegmentBounds(containingSeg.id, effectivePos, containingSeg.endMs)
+                val targetSeg = clip.segments.find { effectivePos >= it.startMs && effectivePos < it.endMs }
+                    ?: clip.segments.find { it.startMs > effectivePos }
+                if (targetSeg != null) {
+                    editingSession.selectSegment(targetSeg.id)
+                    editingSession.updateSegmentBounds(targetSeg.id, effectivePos, targetSeg.endMs)
                     editingSession.finishSegmentBoundsEdit()
                     markDirty()
                     updateStateInternal()
                     _uiEvents.send(VideoEditingEvent.SeekToPosition(effectivePos))
                 } else {
-                    val nextSeg = clip.segments.find { it.startMs > effectivePos }
-                    if (nextSeg != null) {
-                        editingSession.selectSegment(nextSeg.id)
-                        editingSession.updateSegmentBounds(nextSeg.id, effectivePos, nextSeg.endMs)
-                        editingSession.finishSegmentBoundsEdit()
-                        markDirty()
-                        updateStateInternal()
-                        _uiEvents.send(VideoEditingEvent.SeekToPosition(effectivePos))
-                    } else {
-                        val minDurationMs = com.tazztone.losslesscut.domain.session.EditingSession.MIN_SEGMENT_DURATION_MS
-                        if (clip.durationMs < minDurationMs || effectivePos > clip.durationMs - minDurationMs) {
-                            _uiEvents.send(
-                                VideoEditingEvent.ShowToast(
-                                    UiText.StringResource(R.string.error_segment_too_small_split)
-                                )
-                            )
-                            return@withLock
-                        }
-
-                        val futureKeyframes = currentKeyframes.filter { it > effectivePos }
-                        val targetEndMs = when {
-                            futureKeyframes.size >= NEW_SEGMENT_KEYFRAME_COUNT -> futureKeyframes[NEW_SEGMENT_KEYFRAME_INDEX]
-                            futureKeyframes.isNotEmpty() -> futureKeyframes.last()
-                            else -> effectivePos + DEFAULT_NEW_SEGMENT_DURATION_MS
-                        }
-                        val endMs = targetEndMs.coerceIn(
-                            effectivePos + minDurationMs,
-                            clip.durationMs
-                        )
-                        val newSegId = editingSession.addSegment(effectivePos, endMs)
-                        if (newSegId != null) {
-                            markDirty()
-                            updateStateInternal()
-                            _uiEvents.send(VideoEditingEvent.SeekToPosition(effectivePos))
-                        } else {
-                            _uiEvents.send(
-                                VideoEditingEvent.ShowToast(
-                                    UiText.StringResource(R.string.error_segment_too_small_split)
-                                )
-                            )
-                        }
-                    }
+                    createSegmentAtInPoint(clip.durationMs, effectivePos)
                 }
             }
+        }
+    }
+
+    private suspend fun createSegmentAtInPoint(clipDurationMs: Long, effectivePos: Long) {
+        val minDurationMs = com.tazztone.losslesscut.domain.session.EditingSession.MIN_SEGMENT_DURATION_MS
+        if (clipDurationMs < minDurationMs || effectivePos > clipDurationMs - minDurationMs) {
+            _uiEvents.send(VideoEditingEvent.ShowToast(UiText.StringResource(R.string.error_segment_too_small_split)))
+            return
+        }
+        val futureKeyframes = currentKeyframes.filter { it > effectivePos }
+        val targetEndMs = when {
+            futureKeyframes.size >= NEW_SEGMENT_KEYFRAME_COUNT -> futureKeyframes[NEW_SEGMENT_KEYFRAME_INDEX]
+            futureKeyframes.isNotEmpty() -> futureKeyframes.last()
+            else -> effectivePos + DEFAULT_NEW_SEGMENT_DURATION_MS
+        }
+        val endMs = targetEndMs.coerceIn(effectivePos + minDurationMs, clipDurationMs)
+        val newSegId = editingSession.addSegment(effectivePos, endMs)
+        if (newSegId != null) {
+            markDirty()
+            updateStateInternal()
+            _uiEvents.send(VideoEditingEvent.SeekToPosition(effectivePos))
+        } else {
+            _uiEvents.send(VideoEditingEvent.ShowToast(UiText.StringResource(R.string.error_segment_too_small_split)))
         }
     }
 
@@ -1102,31 +1084,11 @@ class VideoEditingViewModel @Inject constructor(
             try {
                 val generation = stateMutex.withLock {
                     if (isExporting.get()) return@launch
-                    cancelPendingSessionSaveLocked()
-                    pendingOriginalDeletion = null
-                    invalidateVisualDetection()
-                    _waveformData.value = null
-                    _rawSilencePreviewRanges.value = null
-                    currentKeyframes = emptyList()
-                    keyframeCache.clear()
-                    waveformController.clearInternal()
-                    useCases.segmentDetector.clearCache()
-                    editingSessionId = sessionId
-                    _uiState.value = VideoEditingUiState.Loading(isExport = false)
-                    sessionGeneration.incrementAndGet()
+                    resetStateForRestoreLocked(sessionId)
                 }
                 val restoreResult = useCases.sessionUseCase.restoreSession(sessionId)
-
                 if (restoreResult == null || restoreResult.clips.isEmpty()) {
-                    stateMutex.withLock {
-                        if (sessionGeneration.get() != generation) return@launch
-                        _uiState.value = VideoEditingUiState.Error(
-                            UiText.StringResource(R.string.error_restore_failed_files_missing)
-                        )
-                    }
-                    _uiEvents.send(VideoEditingEvent.ShowToast(
-                        UiText.StringResource(R.string.error_restore_failed_files_missing)
-                    ))
+                    emitRestoreMissingFiles(generation)
                     return@launch
                 }
 
@@ -1140,28 +1102,53 @@ class VideoEditingViewModel @Inject constructor(
                 val restoredMessage = if (restoreResult.missingUris.isEmpty()) {
                     UiText.StringResource(R.string.session_restored)
                 } else {
-                    UiText.StringResource(
-                        R.string.session_restored_missing_files,
-                        restoreResult.missingUris.size
-                    )
+                    UiText.StringResource(R.string.session_restored_missing_files, restoreResult.missingUris.size)
                 }
                 _uiEvents.send(VideoEditingEvent.ShowToast(restoredMessage))
                 _uiEvents.send(VideoEditingEvent.SessionRestored)
             } catch (e: CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-                Log.e("VideoEditingViewModel", "Failed to restore session", e)
-                val errorText = UiText.StringResource(R.string.error_restore_failed, e.message ?: "")
-                stateMutex.withLock {
-                    if (_uiState.value is VideoEditingUiState.Loading) {
-                        _uiState.value = VideoEditingUiState.Error(errorText)
-                    } else {
-                        updateStateInternal()
-                    }
-                }
-                _uiEvents.send(VideoEditingEvent.ShowToast(errorText))
+                handleRestoreException(e)
             }
         }
+    }
+
+    private fun resetStateForRestoreLocked(sessionId: String): Long {
+        cancelPendingSessionSaveLocked()
+        pendingOriginalDeletion = null
+        invalidateVisualDetection()
+        _waveformData.value = null
+        _rawSilencePreviewRanges.value = null
+        currentKeyframes = emptyList()
+        keyframeCache.clear()
+        waveformController.clearInternal()
+        useCases.segmentDetector.clearCache()
+        editingSessionId = sessionId
+        _uiState.value = VideoEditingUiState.Loading(isExport = false)
+        return sessionGeneration.incrementAndGet()
+    }
+
+    private suspend fun emitRestoreMissingFiles(generation: Long) {
+        val message = UiText.StringResource(R.string.error_restore_failed_files_missing)
+        stateMutex.withLock {
+            if (sessionGeneration.get() != generation) return
+            _uiState.value = VideoEditingUiState.Error(message)
+        }
+        _uiEvents.send(VideoEditingEvent.ShowToast(message))
+    }
+
+    private suspend fun handleRestoreException(e: Exception) {
+        Log.e("VideoEditingViewModel", "Failed to restore session", e)
+        val errorText = UiText.StringResource(R.string.error_restore_failed, e.message ?: "")
+        stateMutex.withLock {
+            if (_uiState.value is VideoEditingUiState.Loading) {
+                _uiState.value = VideoEditingUiState.Error(errorText)
+            } else {
+                updateStateInternal()
+            }
+        }
+        _uiEvents.send(VideoEditingEvent.ShowToast(errorText))
     }
 
     data class PendingOriginalDeletion(

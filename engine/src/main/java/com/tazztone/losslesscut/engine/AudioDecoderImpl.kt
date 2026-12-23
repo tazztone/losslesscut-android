@@ -69,60 +69,61 @@ class AudioDecoderImpl @Inject constructor(
     ) {
         val info = MediaCodec.BufferInfo()
         val bufferHolder = BufferHolder()
-        val metadata = DecoderMetadata(
-            durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                format.getLong(MediaFormat.KEY_DURATION)
-            } else {
-                0L
-            },
-            sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            } else {
-                DEFAULT_SAMPLE_RATE
-            },
-            channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            } else {
-                DEFAULT_CHANNEL_COUNT
-            }
-        )
-        var sawInputEOS = false
-        var sawOutputEOS = false
-        var eosTimeouts = 0
-        var inputStallCount = 0
+        val metadata = readMetadata(format)
+        val stallState = DecodeStallState()
 
-        while (!sawOutputEOS) {
+        while (!stallState.done) {
             currentCoroutineContext().ensureActive()
-            val inputResult = if (!sawInputEOS) {
-                val result = processInput(extractor, codec)
-                if (result == InputResult.EOS) {
-                    sawInputEOS = true
-                }
-                result
+            val inputResult = if (!stallState.sawInputEOS) {
+                processInput(extractor, codec).also { if (it == InputResult.EOS) stallState.sawInputEOS = true }
             } else {
                 InputResult.EOS
             }
             val output = processOutput(codec, info, metadata, bufferHolder)
-            sawOutputEOS = output.sawOutputEOS
-            if (!sawInputEOS && !sawOutputEOS) {
-                if (inputResult == InputResult.FED_INPUT || output.hadOutput) {
-                    inputStallCount = 0
-                } else {
-                    inputStallCount++
-                    if (inputStallCount >= MAX_INPUT_STALLS) {
-                        Log.w(TAG, "Decoder stalled before EOS; force terminating decode loop")
-                        break
-                    }
-                }
-            }
-            if (sawInputEOS && !sawOutputEOS) {
-                eosTimeouts = if (output.hadOutput) 0 else eosTimeouts + 1
-                if (eosTimeouts >= MAX_EOS_TIMEOUTS) {
-                    Log.w(TAG, "Decoder did not signal EOS after input EOS; force terminating decode loop")
-                    break
-                }
-            }
+            updateDecodeStallState(stallState, inputResult, output)
             kotlinx.coroutines.yield()
+        }
+    }
+
+    private fun readMetadata(format: MediaFormat): DecoderMetadata = DecoderMetadata(
+        durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L,
+        sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+            format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        } else {
+            DEFAULT_SAMPLE_RATE
+        },
+        channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        } else {
+            DEFAULT_CHANNEL_COUNT
+        }
+    )
+
+    private class DecodeStallState(
+        var sawInputEOS: Boolean = false,
+        var sawOutputEOS: Boolean = false,
+        var eosTimeouts: Int = 0,
+        var inputStallCount: Int = 0,
+        var forceStopped: Boolean = false
+    ) {
+        val done: Boolean get() = sawOutputEOS || forceStopped
+    }
+
+    private fun updateDecodeStallState(state: DecodeStallState, inputResult: InputResult, output: OutputResult) {
+        state.sawOutputEOS = output.sawOutputEOS
+        if (state.sawOutputEOS) return
+        if (!state.sawInputEOS) {
+            state.inputStallCount = if (inputResult == InputResult.FED_INPUT || output.hadOutput) 0 else state.inputStallCount + 1
+            if (state.inputStallCount >= MAX_INPUT_STALLS) {
+                Log.w(TAG, "Decoder stalled before EOS; force terminating decode loop")
+                state.forceStopped = true
+            }
+        } else {
+            state.eosTimeouts = if (output.hadOutput) 0 else state.eosTimeouts + 1
+            if (state.eosTimeouts >= MAX_EOS_TIMEOUTS) {
+                Log.w(TAG, "Decoder did not signal EOS after input EOS; force terminating decode loop")
+                state.forceStopped = true
+            }
         }
     }
 
