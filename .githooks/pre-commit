@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! git diff --cached --name-only --diff-filter=ACMR | grep -qE '\.kts?$'; then
+  exit 0
+fi
+
+./gradlew detekt --quiet

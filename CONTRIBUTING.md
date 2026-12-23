@@ -61,6 +61,8 @@ Module and code boundaries are enforced automatically in unit tests by [Architec
 ## Verification & CI Gates
 
 ### Local Verification (`./scripts/dev-scripts/project-verify.sh`)
+Enable the pre-commit Detekt hook (runs only when `.kt`/`.kts` files are staged): `git config core.hooksPath .githooks`.
+
 Runs tasks sequentially to avoid Android Lint vs generated KSP/Hilt source races:
 1. `detekt`
 2. `testDebugUnitTest`
