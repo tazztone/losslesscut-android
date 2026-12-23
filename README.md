@@ -76,14 +76,20 @@
 5. Leave the editor with unsaved changes to keep a recent session card; completed exports and discards clear it.
 
 ### Downloads
-Prebuilt APK and AAB artifacts are published on [GitHub Releases](https://github.com/tazztone/lossless-video-cut/releases/latest).
+
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.tazztone.losslesscut%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Ftazztone%2Flosslesscut-android%22%2C%22author%22%3A%22tazztone%22%2C%22name%22%3A%22LosslessCut%22%2C%22additionalSettings%22%3A%22%7B%7D%22%7D"><img src=".github/images/badge_obtainium.png" alt="Get it on Obtainium" height="48"></a>
+
+1. **Obtainium (auto-updates):** Tap the badge above on Android, confirm the import prompt, and tap **Install**. *(Manual fallback: add `https://github.com/tazztone/losslesscut-android` in Obtainium.)*
+2. **Direct APK:** Prebuilt APK and AAB artifacts are published on [GitHub Releases](https://github.com/tazztone/losslesscut-android/releases/latest).
+
+*If switching from an install signed with a different key (e.g. a Play Store build), uninstall first.*
 
 ### Development & Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, build commands, dev scripts, Konsist guardrails, CI verification gates, and release signing.
 
 ## Security Policy
 
-Report vulnerabilities privately via [GitHub security advisories](https://github.com/tazztone/lossless-video-cut/security/advisories/new). See [SECURITY.md](SECURITY.md).
+Report vulnerabilities privately via [GitHub security advisories](https://github.com/tazztone/losslesscut-android/security/advisories/new). See [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
