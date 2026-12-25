@@ -95,9 +95,6 @@ Report vulnerabilities privately via [GitHub security advisories](https://github
 
 - [ ] **Smart Cut (Visual Detection)**: Refine Beta accuracy and performance.
 - [ ] **Advanced Tags**: Title, artist, and creation-date metadata editing.
-- [x] **Architectural Enforcement**: Konsist tests safeguarding module boundaries.
-- [x] **Domain Purification**: Pure JVM `:core:domain` module.
-- [x] **Modern Build**: Gradle Kotlin DSL and AGP 9.0.
 
 ## Documentation
 

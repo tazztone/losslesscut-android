@@ -24,18 +24,15 @@ cd losslesscut-android
 ./scripts/dev-scripts/adb-run-app.sh
 ```
 
-### Git Exclusions
-`.gitignore` and `app/.gitignore` are intentionally omitted because external sync deletes them. Configure global exclusions via `core.excludesfile` (e.g. `~/.gitignore_global`) or local `.git/info/exclude` for `.gradle/`, `build/`, `local.properties`, keystores, and IDE files. CI fails if `.gradle/`, `*.keystore`, `*.jks`, `keystore.properties`, `local.properties`, or `google-services.json` are tracked.
-
 ---
 
 ## Developer Scripts (`./scripts/dev-scripts/`)
 
 | Script | Command | Purpose |
 | :--- | :--- | :--- |
-| **Verification Gate** | `./scripts/dev-scripts/project-verify.sh` | Runs Detekt, unit tests, Lint, Kover HTML report, domain coverage gate, and release-manifest network-permission check sequentially. |
+| **Verification Gate** | `./scripts/dev-scripts/project-verify.sh` | Runs Detekt, unit tests, Lint, Kover HTML report, domain coverage gate, and release-manifest network-permission check in one Gradle invocation. |
 | **Targeted Testing** | `./scripts/dev-scripts/gradle-test.sh <module> "*"` | Runs unit tests for a module (`:core:domain` uses `:test`; Android modules use `:testDebugUnitTest`). |
-| **Screenshot Pipeline** | `./scripts/dev-scripts/generate-screenshots.sh [--verify-only]` | Captures, pulls, and converts documentation screenshots to WebP; restores packages uninstalled by AGP. |
+| **Screenshot Pipeline** | `./scripts/dev-scripts/generate-screenshots.sh [--dry-run \| --verify-only \| --clean]` | Captures, pulls, and converts documentation screenshots to WebP; restores packages uninstalled by AGP. |
 | **Launch App** | `./scripts/dev-scripts/adb-run-app.sh` | Builds and launches the debug APK on a connected device. |
 | **Smart Reinstall** | `./scripts/dev-scripts/adb-reinstall.sh` | Installs debug APK preserving data, falling back to clean reinstall on signature/version conflict. |
 | **Logcat Stream** | `./scripts/dev-scripts/adb-logcat.sh` | Streams filtered logcat for `com.tazztone.losslesscut`. |
@@ -63,7 +60,7 @@ Module and code boundaries are enforced automatically in unit tests by [Architec
 ### Local Verification (`./scripts/dev-scripts/project-verify.sh`)
 Enable the pre-commit Detekt hook (runs only when `.kt`/`.kts` files are staged): `git config core.hooksPath .githooks`.
 
-Runs tasks sequentially to avoid Android Lint vs generated KSP/Hilt source races:
+Runs these Gradle tasks in a single `./gradlew` invocation, then inspects the merged release manifest:
 1. `detekt`
 2. `testDebugUnitTest`
 3. `lint`
@@ -73,10 +70,12 @@ Runs tasks sequentially to avoid Android Lint vs generated KSP/Hilt source races
 
 ### GitHub Actions CI (`.github/workflows/ci.yml`)
 Runs on `main` pushes and PRs (JDK 21, Zulu):
-1. `./gradlew test koverXmlReport`
-2. `./gradlew :core:domain:koverVerify`
-3. `./gradlew lintDebug`
-4. `./gradlew detekt`
+1. Validate Gradle wrapper (`gradle/actions/wrapper-validation`)
+2. Guard tracked sensitive/build paths (`git ls-files` rejects `.gradle/`, `*.keystore`, `*.jks`, `keystore.properties`, `local.properties`, `google-services.json`)
+3. `./gradlew test koverXmlReport`
+4. `./gradlew :core:domain:koverVerify`
+5. `./gradlew lintDebug`
+6. `./gradlew detekt`
 
 ---
 
@@ -99,7 +98,7 @@ Exact dependency and SDK versions live in [`gradle/libs.versions.toml`](gradle/l
 
 ## Release Pipeline & Keystore Secrets
 
-Production release tags (`v*`) and manual dispatches (requiring semantic `version_name`, e.g. `1.2.3`) run via `.github/workflows/release.yml` using GitHub Repository Secrets. Signing credentials pass through environment variables rather than CLI `-P` arguments.
+Production release tags (`v*`) and manual dispatches run via `.github/workflows/release.yml` using GitHub Repository Secrets. On manual dispatch, `version_name` is optional (defaults to `YYYY.MM.DD-HHMMSS`; when provided, it must match semver). The workflow loads secrets into step `env:` and passes `-PstorePassword`, `-PkeyAlias`, and `-PkeyPassword` to Gradle; `app/build.gradle.kts` reads `-P` properties first and falls back to environment variables.
 
 | Secret Name | Description |
 | :--- | :--- |

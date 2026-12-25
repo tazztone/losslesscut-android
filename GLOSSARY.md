@@ -23,8 +23,9 @@ Ubiquitous domain terms, interfaces, and module seams. For architecture, workflo
 - **`IAnalysisCache` / `AnalysisCacheImpl`**:
   - Domain interface (`:core:domain`): `getWaveform(clip, trackId)` / `saveWaveform`, `getFrameAnalysis(clip, sampleIntervalFrames)` / `saveFrameAnalysis`, `getCacheUsageBytes`, `clearCache`, `updateCachePolicy`.
   - Android implementation (`:core:data`): binary files in `noBackupFilesDir/analysis_cache` — waveforms at `_t${trackId ?: 0}_v3.bin` (`WAVEFORM_PAYLOAD_VERSION = 3`), visual frame analyses at `_${sampleIntervalFrames}f_v2.bin` (`VISUAL_PAYLOAD_VERSION = 2`) — with LRU byte cap and age expiry.
-- **`IMediaFinalizer` / `StorageUtils`**:
+- **`IMediaFinalizer` / `MediaFinalizerImpl` / `StorageUtils`**:
   - `IMediaFinalizer`: Domain interface (`finalizeVideo(uri)`, `finalizeAudio(uri)`) decoupling `:engine` from MediaStore `IS_PENDING = 0` finalization and SAF handling.
+  - `MediaFinalizerImpl` (`:core:data`): Hilt binding delegating `IMediaFinalizer` calls to `StorageUtils`.
   - `StorageUtils` (`:core:data`): SAF `DocumentFile` tree creation and MediaStore collection operations.
 
 ## UI Geometry (`:app/customviews`)

@@ -1,5 +1,11 @@
 # Changelog
 
+### Late August – December 2026: Dashboard, Hardened Releases & Tooling
+* **Dashboard, Sharing & Transport**: Added the Compose launch dashboard and splash screen, export success/direct-share sheet, grouped Settings UI with presets, drift-free single-frame transport (`1f`), multi-track audio waveform switching, and Smart Cut prev/next match navigation.
+* **Detection & Reliability**: Switched Smart Cut to single-pass extraction with true RMS audio and auto-interval, raised the analysis cache cap to 1 GiB, preserved sessions on IO errors, hardened SAF URI validation, and localized audio track labels.
+* **Offline Hardening & Quality**: Stripped Media3 network permissions with a release-manifest guard, resolved all Detekt findings, added a `.githooks/pre-commit` Detekt hook, and added a CI guard against tracked sensitive/build paths.
+* **Licensing, Releases & Distribution**: Relicensed under Apache-2.0, renamed the repository to `losslesscut-android`, added Obtainium distribution, made `version_name` optional with a date-based fallback, versioned release artifacts, moved R8 `mapping.txt` upload to Play Store only, and consolidated repository documentation.
+
 ### August 2026: Lottie Dependency Stripping & Multi-Track Audio Stream Selector
 * **Lottie Dependency Removal**: Completely removed `com.airbnb.android:lottie` dependency, version catalog declarations, and license references following the migration to the zero-CPU procedural canvas.
 * **Multi-Track Audio Stream Selector**: Added track-level audio inspection (`channelCount`, `sampleRate`) and numbered stream identification (`Audio #1`, `Audio #2` with Stereo/Mono/channels and sample rate) in the export modal, allowing selective inclusion/exclusion of audio streams (e.g. system vs mic audio).

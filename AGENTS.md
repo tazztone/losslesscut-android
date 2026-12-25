@@ -22,4 +22,3 @@
 - **Stale bytecode cache**: On synthetic constructor `NoSuchMethodError` after data class signature changes, or phantom release-only `Unresolved reference` errors, run `./scripts/dev-scripts/project-clean.sh --all`.
 - **Docs screenshots**: Use `./scripts/dev-scripts/generate-screenshots.sh`; it restores packages AGP uninstalls after tests.
 - **Git & paths**: Check paths under `com/tazztone/losslesscut` before editing; inspect `git status` before staging; rerun `git add`/`git commit` with approved escalation if `.git/index.lock` is read-only.
-- **Git exclusions**: `.gitignore` and `app/.gitignore` are intentionally absent (auto-deleted by external sync); rely on global `core.excludesfile` or `.git/info/exclude` and do not recreate them.

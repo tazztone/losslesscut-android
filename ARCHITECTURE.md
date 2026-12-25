@@ -52,23 +52,24 @@ Behavioral invariants not checked by Konsist:
 
 ## 3. Project Structure
 
-- **`:app`**: Android UI & presentation.
-  - `ui/`: `MainActivity`, `VideoEditingActivity`, `BaseActivity`, `BaseEditingFragment`, `EditorFragment`, `PlayerManager`, `RotationManager`, `ShortcutHandler`, `MediaClipAdapter`.
-  - `ui/editor/`: Editor delegates & overlay controllers (`AddClipsDelegate`, `BackPressDelegate`, `DetectionOverlayNav`, `ExportOptionsDialogPresenter`, `PlaybackProgressTicker`, `PlaylistDelegate`, `SegmentActionPopup`, `SilenceDetectionOverlayController`, `SmartCutOverlayController`, `StrategyConfig`, `TimelineSeekerDelegate`, `VisualDetectionOverlayController`).
+- **`:app`** — Android UI & presentation (`com.tazztone.losslesscut`):
+  - `ui/`: Dashboard/editor activities and fragments (`MainActivity`, `VideoEditingActivity`, `EditorFragment`), playback (`PlayerManager`), orientation (`RotationManager`), and keyboard shortcuts (`ShortcutHandler`).
+  - `ui/editor/`: Editor delegates, export dialog presenter, and Smart Cut overlay controllers.
   - `ui/compose/`: Isolated Compose screens/sheets (`dashboard/`, `export/`, `loading/`, `settings/`, `theme/`).
-  - `customviews/`: `CustomVideoSeeker`, `SeekerRenderer`, `SeekerGhostRenderer`, `SeekerTouchHandler`, `SeekerAccessibilityHelper`.
-  - `viewmodel/`: `VideoEditingViewModel`, `ExportController`, `WaveformController`, `SettingsViewModel`, state mappers/models.
-- **`:core:domain`** (Pure JVM):
-  - `session/`: `EditingSession`.
-  - `model/`: `MediaClip`, `TrimSegment`, `FrameAnalysis`, `VisualDetectionConfig`, `WaveformResult`, `DetectionUtils`, `SessionSummary`, `SessionRestoreResult`, `UiText`.
-  - `usecase/`: `ExportUseCase`, `SilenceDetectionUseCase`, `SegmentDetectorUseCase`, `ClipManagementUseCase`, `SessionUseCase`, `ExtractSnapshotUseCase`, `VisualSegmentFilter`.
-  - `engine/`, `repository/`, `cache/`: `ILosslessEngine`, `IVideoEditingRepository`, `IMediaFinalizer`, `IAnalysisCache`, `AudioDecoder`.
-- **`:engine`**:
+  - `customviews/`: Modular timeline view (`CustomVideoSeeker`, renderer, ghost renderer, touch handler, accessibility helper).
+  - `viewmodel/`: `VideoEditingViewModel`, `SettingsViewModel`, `ExportController`, `WaveformController`, and UI state mappers.
+  - `util/`: `:app`-level `UiText` and view extensions.
+- **`:core:domain`** — Pure JVM library (`com.tazztone.losslesscut.domain`):
+  - `session/`: `EditingSession` aggregate root.
+  - `model/`: Immutable domain models and utilities (`MediaClip`, `TrimSegment`, `FrameAnalysis`, `VisualDetectionConfig`, `WaveformResult`, `DetectionUtils`, `UiText`).
+  - `usecase/`: Application workflows (`ExportUseCase`, `SilenceDetectionUseCase`, `SegmentDetectorUseCase`, `ClipManagementUseCase`, `SessionUseCase`, `ExtractSnapshotUseCase`, `VisualSegmentFilter`).
+  - `engine/`, `repository/`, `cache/`, `di/`: Boundary interfaces (`ILosslessEngine`, `IVideoEditingRepository`, `IMediaFinalizer`, `IAnalysisCache`, `AudioDecoder`) and dispatcher qualifiers.
+- **`:engine`** — Native Android media engine (`com.tazztone.losslesscut.engine`):
   - `muxing/`: `MuxingPipeline`, `ExtractorSampleCopier`, `MuxerWriter`, `MergeValidator`, `SegmentGapCalculator`, `TrackInspector`, `SampleTimeMapper`, `MediaDataSource`.
-  - `LosslessEngineImpl`, `LosslessEngineHelper`, `VisualAlgorithms`, `VisualSegmentDetectorImpl`, `AudioWaveformExtractor`, `AudioDecoderImpl`.
-- **`:core:data`**:
+  - Top-level: `LosslessEngineImpl`, `LosslessEngineHelper`, `VisualAlgorithms`, `VisualSegmentDetectorImpl`, `AudioWaveformExtractor`, `AudioDecoderImpl`, `EngineModule`.
+- **`:core:data`** — Android data & DI implementations (`com.tazztone.losslesscut`):
   - `data/`: `VideoEditingRepositoryImpl`, `AnalysisCacheImpl`, `AppPreferences` (DataStore).
-  - `utils/`: `StorageUtils`.
+  - `utils/`: `StorageUtils` (SAF / MediaStore).
   - `di/`: `MediaFinalizerImpl`, `DispatchersModule`, `RepositoryModule`.
 
 ---
@@ -82,7 +83,7 @@ Behavioral invariants not checked by Konsist:
 
 ### Smart Cut Detection
 - **Silence Detection**: Computes RMS energy from raw PCM amplitudes (`AudioWaveformExtractor`).
-- **Visual Detection (Beta)**: Frame-step sampling (`sampleIntervalFrames`, `decodedFrameIndex % sampleIntervalFrames == 0`) with Kotlin-native pHash, SAD luminance delta/sec, and contrast-normalized Laplacian variance ($\frac{\text{Laplacian Variance}}{(\text{Mean Luma}/255.0)^2 + 0.05}$) using area-average box downsampling. Freeze ranges backdate start timestamps to $t_{i-1}$. Includes post-EOS timeout protection (`MAX_EOS_TIMEOUTS`). Accuracy and performance remain experimental.
+- **Visual Detection (Beta)**: Frame-step sampling (`sampleIntervalFrames`, `decodedFrameIndex % sampleIntervalFrames == 0`) with Kotlin-native pHash, SAD luminance delta/sec, and contrast-normalized Laplacian variance ($\frac{\text{Laplacian Variance}}{(\text{Mean Luma}/255.0)^2 + 0.05}$) using area-average box downsampling. Flat/textureless frames below `MIN_EDGE_DENSITY_RATIO` (`0.08`) return a baseline variance (`10000.0`) to suppress false blur matches. Freeze ranges backdate start timestamps to $t_{i-1}$. Includes post-EOS timeout protection (`MAX_EOS_TIMEOUTS`). Accuracy and performance remain experimental.
 - **Match Navigation**: `btnPrevMatchSilence` / `btnNextMatchSilence` and `btnPrevMatchVisual` / `btnNextMatchVisual` jump the playhead across detected preview ranges.
 - **Segment Application**: `SilenceDetectionUseCase.applyDetectionRanges()` intersects newly detected ranges with existing `TrimSegment` bounds to preserve prior trims.
 
@@ -90,7 +91,7 @@ Behavioral invariants not checked by Konsist:
 - **`VideoEditingViewModel`**: UDF state machine emitting one-shot events via `Channel<VideoEditingEvent>` with undo/redo stacks backed by `EditingSession`.
 - **Multi-Track Audio Switching**: `WaveformController` and `VideoEditingViewModel` switch ExoPlayer track routing and reload/cache track-specific waveforms.
 - **Frame-by-Frame Stepping**: `PlayerManager.seekToFrame(direction)` computes discrete frame indices ($\text{round}(pos \times fps / 1000) \pm 1$) to prevent millisecond drift.
-- **Keyboard Shortcuts (`ShortcutHandler`)**: `SPACE` play/pause, `I`/`O` segment bounds (keyframe-snapped), `S` split, `,` / `.` and `Shift + LEFT/RIGHT` single-frame step, `LEFT`/`RIGHT` keyframe seek.
+- **Keyboard Shortcuts (`ShortcutHandler`)**: `SPACE` play/pause, `I`/`O` segment bounds (keyframe-snapped), `S` split, `R` restore, `,` / `.` and `Shift + LEFT/RIGHT` single-frame step, `Alt + LEFT/RIGHT` nudge, `LEFT`/`RIGHT` keyframe seek.
 - **Launch & Resume**: `MainActivity` hosts Compose `MainDashboardScreen` (SplashScreen, edge-to-edge, Settings, **Load media**). Opens, shares, and recent-session cards all route to `VideoEditingActivity`. Dirty state persists on stop (up to 5 recent sessions); unavailable, discarded, or exported sessions are removed.
 - **Export Flow**: `ExportOptionsDialogPresenter` groups combined/separate output, inline rotation metadata, track selection, and optional post-export trash/deletion. `ExportSuccessBottomSheetDialogFragment` shows preview cards with direct share/open actions.
 
@@ -109,20 +110,21 @@ flowchart TD
 LosslessCut writes output media directly to destination URIs without full temp copies on shared storage:
 
 ```
-[Muxer Pipeline] ──> ParcelFileDescriptor / Temp Working File
-                                 │
-                                 ▼
-                     [StorageUtils.createMediaOutputUri]
-                                 │
-                 ┌───────────────┴───────────────┐
-                 ▼                               ▼
-       [Custom SAF Tree URI]          [MediaStore Collection]
-      (DocumentFile.createFile)       (IS_PENDING = 1 API 29+)
-                 │                               │
-                 └───────────────┬───────────────┘
-                                 ▼
-                       [IMediaFinalizer]
-                    (Set IS_PENDING = 0)
+              [StorageUtils.createMediaOutputUri]
+                               │
+               ┌───────────────┴───────────────┐
+               ▼                               ▼
+     [Custom SAF Tree URI]          [MediaStore Collection]
+    (DocumentFile.createFile)       (IS_PENDING = 1 API 29+)
+               │                               │
+               └───────────────┬───────────────┘
+                               ▼
+                 [MuxingPipeline writes to URI's
+                     ParcelFileDescriptor]
+                               │
+                               ▼
+           [IMediaFinalizer -> MediaFinalizerImpl]
+                   (Set IS_PENDING = 0)
 ```
 
 - **SAF Fallback**: Custom directory preferences create output files via `DocumentFile.fromTreeUri()`.
@@ -148,19 +150,24 @@ sequenceDiagram
     autonumber
     participant UI as EditorFragment / ViewModel
     participant UC as ExportUseCase
-    participant Engine as LosslessEngineImpl
-    participant Copier as ExtractorSampleCopier
-    participant Muxer as MuxerWriter
+    participant Repo as IVideoEditingRepository
+    participant Store as StorageUtils
+    participant Engine as LosslessEngineImpl / MuxingPipeline
     participant Fin as IMediaFinalizer
     participant Share as ExportSuccessBottomSheet
 
-    UI->>UC: exportSegments(uri, segments)
-    UC->>Engine: executeLosslessCut(uri, startMs, endMs)
-    Engine->>Copier: Seek to next sync keyframe at/after startMs
-    Copier->>Muxer: Copy encoded samples (startMs <= PTS <= endMs)
-    Engine->>Fin: finalizeVideo(outputUri)
-    Fin-->>UC: Finalized Output URI
-    UC-->>UI: Export Complete (output URIs)
+    UI->>UC: execute(params)
+    UC->>Repo: createMediaOutputUri(fileName, isAudio)
+    Repo->>Store: SAF tree doc or MediaStore (IS_PENDING = 1)
+    Store-->>UC: outputUri
+    UC->>Repo: executeLosslessCut(inputUri, outputUri, startMs, endMs, ...)
+    Repo->>Engine: executeLosslessCut(...)
+    Engine->>Engine: Seek SEEK_TO_NEXT_SYNC, copy samples (startMs <= PTS <= endMs)
+    Engine->>Engine: Close MediaMuxer & output descriptor
+    Engine->>Fin: finalizeVideo(outputUri) / finalizeAudio(outputUri)
+    Fin-->>Engine: Done (IS_PENDING = 0 where supported)
+    Engine-->>UC: Cut outcome (cleanupOutputs on failure/cancel)
+    UC-->>UI: Result (output URIs)
     UI->>Share: Present Share / Open Sheet
 ```
 
@@ -168,36 +175,25 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Engine as LosslessEngineImpl
+    participant Engine as LosslessEngineImpl / MuxingPipeline
     participant Val as MergeValidator
     participant Calc as SegmentGapCalculator
     participant Muxer as MuxerWriter
     participant Fin as IMediaFinalizer
 
-    Engine->>Val: validateCompatibility(inputClips)
-    Val-->>Engine: Stream & Codec Parameters Match
-    Engine->>Calc: computeCumulativeTimeOffsets(inputSegments)
+    Engine->>Val: validateCodec / validateTrack(inputClips)
+    Val-->>Engine: Stream & codec parameters match
+    Engine->>Calc: calculateGapUs(...)
     loop Each Media Segment
         Engine->>Muxer: Write samples with shifted PTS
     end
     Engine->>Muxer: Close MediaMuxer & output descriptor
-    Muxer->>Fin: Publish completed output URI
+    Engine->>Fin: finalizeVideo(outputUri) / finalizeAudio(outputUri)
 ```
 
 ---
 
-## 7. Testing Architecture & Harness Setup
-
-- **Targeted tests**: `./scripts/dev-scripts/gradle-test.sh <module> <pattern>`
-- **Full verification**: `./scripts/dev-scripts/project-verify.sh` (see `CONTRIBUTING.md` for exact gates)
-- **Konsist**: `ArchitectureTest.kt` enforces 9 boundary/naming rules automatically during unit tests.
-- **Coverage**: `:core:domain:koverVerify` enforces ≥80% line coverage.
-- **Engine instrumented tests**: Place native codec tests in `:engine/src/androidTest` (`:engine:connectedDebugAndroidTest`).
-- **TargetSdk 33+ asset staging**: Copy test media to `cacheDir` via `UiAutomation.executeShellCommand()` (see `AGENTS.md` for `execvp` caveat).
-
----
-
-## 8. Format Compatibility Matrix
+## 7. Format Compatibility Matrix
 
 LosslessCut operates strictly at the **container & bitstream level** via Android `MediaMuxer`:
 
@@ -212,10 +208,12 @@ Rotation metadata is supported inline during export. Generic title/artist/creati
 
 ---
 
-## 9. Risk Tiers & Verification Scope
+## 8. Verification Scope & Risk Tiers
+
+Commands, Konsist rules, CI/coverage gates, and device-test caveats live in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 | Risk Tier | Scope | Required Verification |
 | :--- | :--- | :--- |
 | **Low** | Docs, comments, formatting | Link/reference check; skip Gradle unless requested. |
-| **Medium** | UI, Smart Cut algorithms, `EditingSession`, ViewModel logic | Relevant module tests (`SilenceDetectionUseCaseTest`, `SegmentDetectorUseCaseTest`, `EditingSessionTest`, etc.) + Detekt/Lint via `project-verify.sh`. |
-| **High** | `:engine` muxing pipeline, `StorageUtils`, remuxing, MediaStore finalization | Full `./scripts/dev-scripts/project-verify.sh`, SAF write test, single-thread `MediaMuxer` check. |
+| **Medium** | UI, Smart Cut algorithms, `EditingSession`, ViewModel logic | Targeted module tests via `gradle-test.sh` + `./scripts/dev-scripts/project-verify.sh`. |
+| **High** | `:engine` muxing pipeline, `StorageUtils`, remuxing, MediaStore finalization | Full `project-verify.sh`, `:engine:connectedDebugAndroidTest` SAF write check, single-thread `MediaMuxer` check. |
